@@ -298,7 +298,7 @@ FULL_PORTAL_RESOURCES = [
     "walnut shells",
     "walnut tree sticks",
 ]
-DEFAULT_PORTAL_STATUS = "explore"
+DEFAULT_PORTAL_STATUS = "no profile"
 
 
 def get_portal_status_expr(resource_name_col):

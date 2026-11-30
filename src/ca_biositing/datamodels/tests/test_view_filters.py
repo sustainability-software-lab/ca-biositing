@@ -152,7 +152,7 @@ def test_mv_biomass_search_exposes_portal_status():
     sql = compile_sql(mv_biomass_search).lower()
     assert "portal_status" in sql
     assert "'full'" in sql
-    assert "'explore'" in sql
+    assert "'no profile'" in sql
     assert "almond hulls" in sql
 
 
