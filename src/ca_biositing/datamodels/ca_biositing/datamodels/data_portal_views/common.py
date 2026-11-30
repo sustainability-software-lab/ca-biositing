@@ -96,11 +96,11 @@ def get_min_year_filter(year_col):
     return year_col >= MIN_PRODUCTION_DATA_YEAR
 
 
-# Explicit ETL load-time cutoff stopgap.
+# Explicit ETL load-time cutoff stopgap (tracked in issue #566).
 # NOTE: Analytical record `created_at` currently stores ETL load time (`now`)
 # rather than the Google Sheet analysis date (pending ETL transform updates).
 # Adjust this date forward before it arrives, or replace with an analysis-date
-# / QC-batch filter once ETLs populate the sheet date.
+# / QC-batch filter once #566 populates the sheet date.
 MAX_ETL_LOAD_DATE = date(2026, 12, 31)
 _MAX_ETL_LOAD_DATETIME = datetime(
     MAX_ETL_LOAD_DATE.year,

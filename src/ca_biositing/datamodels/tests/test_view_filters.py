@@ -154,3 +154,26 @@ def test_mv_biomass_search_exposes_portal_status():
     assert "'full'" in sql
     assert "'explore'" in sql
     assert "almond hulls" in sql
+
+
+def test_max_etl_load_date_cutoff_not_expired():
+    """Guard against MAX_ETL_LOAD_DATE silently expiring (see issue #566)."""
+    from datetime import date
+    from ca_biositing.datamodels.data_portal_views.common import MAX_ETL_LOAD_DATE
+
+    assert MAX_ETL_LOAD_DATE >= date.today(), (
+        f"MAX_ETL_LOAD_DATE ({MAX_ETL_LOAD_DATE}) has passed; bump it or replace "
+        "with an analysis-date / QC-batch filter (issue #566)."
+    )
+
+
+def test_data_portal_analytical_views_apply_etl_load_date_filter():
+    for view_expr in (
+        mv_biomass_composition,
+        mv_biomass_sample_stats,
+        mv_biomass_fermentation,
+        mv_biomass_gasification,
+    ):
+        sql = compile_sql(view_expr).lower()
+        assert "created_at" in sql
+        assert "2026-12-31" in sql

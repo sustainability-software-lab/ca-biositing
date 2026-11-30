@@ -21,10 +21,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from sqlalchemy import String, event
+from sqlalchemy import event
 from sqlalchemy.engine import Engine
-from sqlalchemy.ext.compiler import compiles
-from sqlalchemy.sql.expression import ColumnElement, FunctionElement
 
 BIOCIRV_PUBLIC_SCHEMA = "biocirv_public"
 
@@ -45,42 +43,6 @@ BIOCIRV_PUBLIC_VIEW_NAMES: tuple[str, ...] = (
     "mv_analytical_summary",
     "mv_resources",
 )
-
-
-class ordered_string_agg(FunctionElement):
-    """Dialect-aware `string_agg(col, separator ORDER BY col ASC)`.
-
-    Compiles with `ORDER BY <col> ASC` on PostgreSQL for deterministic output
-    across materialized view refreshes, and compiles as a plain 2-argument
-    `string_agg(<col>, <sep>)` on SQLite (where `_SqliteStringAggAggregate`
-    sorts deterministically in Python).
-    """
-
-    type = String()
-    inherit_cache = True
-
-    def __init__(self, col: ColumnElement[Any], separator: ColumnElement[Any]) -> None:
-        super().__init__(col, separator)
-
-
-@compiles(ordered_string_agg, "postgresql")
-def _compile_ordered_string_agg_pg(
-    element: ordered_string_agg, compiler: Any, **kw: Any
-) -> str:
-    clauses = list(element.clauses)
-    col_sql = compiler.process(clauses[0], **kw)
-    sep_sql = compiler.process(clauses[1], **kw)
-    return f"string_agg({col_sql}, {sep_sql} ORDER BY {col_sql} ASC)"
-
-
-@compiles(ordered_string_agg)
-def _compile_ordered_string_agg_default(
-    element: ordered_string_agg, compiler: Any, **kw: Any
-) -> str:
-    clauses = list(element.clauses)
-    col_sql = compiler.process(clauses[0], **kw)
-    sep_sql = compiler.process(clauses[1], **kw)
-    return f"string_agg({col_sql}, {sep_sql})"
 
 
 class _SqliteStddevAggregate:
@@ -180,6 +142,5 @@ __all__ = [
     "BIOCIRV_PUBLIC_VIEW_NAMES",
     "mv_analytical_summary",
     "mv_resources",
-    "ordered_string_agg",
     "register_sqlite_udfs",
 ]
