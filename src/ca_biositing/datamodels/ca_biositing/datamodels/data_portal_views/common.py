@@ -52,6 +52,17 @@ EXCLUDED_RESOURCES = [
     "almond woodchips",  # excluded 2026-06: see issue #409
 ]
 
+# Anatomical/processing substreams excluded from additive regional volume
+# totals in mv_biomass_volume_estimate to prevent double-counting against their
+# parent whole stream (see issue #507). Kept out of EXCLUDED_RESOURCES so
+# analytical/compositional data for these substreams remains visible in
+# mv_biomass_composition and mv_biomass_search.
+EXCLUDED_VOLUME_SUBSTREAMS = [
+    "corn stover cobs",
+    "corn stover husks",
+    "corn stover stalks",
+]
+
 # =============================================================================
 # PRIMARY PRODUCT / PRIMARY AG PRODUCT FILTERS
 # =============================================================================
@@ -282,6 +293,14 @@ def get_resource_filter(resource_model):
         resource_model.name.is_not(None),
         func.trim(resource_model.name) != "",
         func.lower(func.trim(resource_model.name)).not_in(EXCLUDED_RESOURCES),
+    )
+
+
+def get_volume_resource_filter(resource_model):
+    """Filter out excluded resources and additive-double-counting substreams."""
+    return and_(
+        get_resource_filter(resource_model),
+        func.lower(func.trim(resource_model.name)).not_in(EXCLUDED_VOLUME_SUBSTREAMS),
     )
 
 
