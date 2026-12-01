@@ -90,8 +90,8 @@ Continue only if:
 
 If `alembic_head` is older than `0031`, `upgrade head` also applies the
 intervening migrations; review their effects before deploying. If
-`auth_schema_exists` is `t`, stop and inspect;
-someone has created the schema by hand.
+`auth_schema_exists` is `t`, stop and inspect; someone has created the schema by
+hand.
 
 ## Step 2: Back up
 
@@ -222,10 +222,10 @@ If the database is damaged, restore from the step 2 backup instead
 ## Verification of this runbook
 
 The original revision `0029` was tested on a throwaway `postgis/postgis:17-3.5`
-database migrated to `0028` and
-seeded with two users and one API key: the pre-flight query, `upgrade head`, the
-verification query, `check_readonly_auth_grants.py`, a new `INSERT` (which got
-the next id from the moved sequence), the FK join, `downgrade 0028`, and a
-re-upgrade all behaved as described. After renumbering to `0032` following
-revisions `0029`–`0031`, the revised migration sequence and runbook still need
-verification, including against Cloud SQL.
+database migrated to `0028` and seeded with two users and one API key: the
+pre-flight query, `upgrade head`, the verification query,
+`check_readonly_auth_grants.py`, a new `INSERT` (which got the next id from the
+moved sequence), the FK join, `downgrade 0028`, and a re-upgrade all behaved as
+described. After renumbering to `0032` following revisions `0029`–`0031`, the
+revised migration sequence and runbook still need verification, including
+against Cloud SQL.
