@@ -55,9 +55,33 @@ def upgrade() -> None:
         ["parent_resource_id"],
         ["id"],
     )
+    op.create_check_constraint(
+        "ck_residue_factor_moisture_content_range",
+        "residue_factor",
+        "moisture_content IS NULL OR (moisture_content >= 0 AND moisture_content < 1)",
+    )
+    op.create_check_constraint(
+        "ck_residue_factor_processing_share_range",
+        "residue_factor",
+        "processing_share IS NULL OR (processing_share > 0 AND processing_share <= 1)",
+    )
+    op.create_check_constraint(
+        "ck_residue_factor_collectible_fraction_range",
+        "residue_factor",
+        "collectible_fraction IS NULL OR (collectible_fraction >= 0 AND collectible_fraction <= 1)",
+    )
 
 
 def downgrade() -> None:
+    op.execute(
+        "ALTER TABLE residue_factor DROP CONSTRAINT IF EXISTS ck_residue_factor_collectible_fraction_range"
+    )
+    op.execute(
+        "ALTER TABLE residue_factor DROP CONSTRAINT IF EXISTS ck_residue_factor_processing_share_range"
+    )
+    op.execute(
+        "ALTER TABLE residue_factor DROP CONSTRAINT IF EXISTS ck_residue_factor_moisture_content_range"
+    )
     op.drop_constraint(
         "fk_residue_factor_parent_resource_id_resource",
         "residue_factor",

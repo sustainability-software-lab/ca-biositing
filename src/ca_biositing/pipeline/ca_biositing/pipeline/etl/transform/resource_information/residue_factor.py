@@ -65,8 +65,20 @@ def transform_residue_factor(
     df = df.copy()
 
     # Apply standard cleaning (lowercase column names, basic string cleaning)
+    # Preserve casing on provenance, URL/DOI, basis description, and note fields (#511)
     logger.info("Step 1: Cleaning and normalizing column names")
-    df = cleaning_mod.standard_clean(df)
+    df = cleaning_mod.standard_clean(
+        df,
+        exclude_lowercase=[
+            "source",
+            "notes",
+            "retention_basis",
+            "basis_description",
+            "literature_citation",
+            "citation_doi_or_url",
+            "reference_cultivar_region",
+        ],
+    )
 
     # Log initial data quality
     logger.info(f"Columns after cleaning: {list(df.columns)}")
@@ -118,9 +130,15 @@ def transform_residue_factor(
 
             df[col] = df[col].apply(safe_bool_convert)
 
-    # Map retention_basis (sheet column T) to basis_description if basis_description is absent
-    if "retention_basis" in df.columns and "basis_description" not in df.columns:
-        df["basis_description"] = df["retention_basis"]
+    # Per-row fallback from retention_basis (sheet column T) into basis_description
+    if "retention_basis" in df.columns:
+        if "basis_description" in df.columns:
+            empty_mask = df["basis_description"].isna() | (
+                df["basis_description"].astype(str).str.strip() == ""
+            )
+            df.loc[empty_mask, "basis_description"] = df.loc[empty_mask, "retention_basis"]
+        else:
+            df["basis_description"] = df["retention_basis"]
 
     # ========================================
     # Step 3: Foreign Key Resolution

@@ -3,7 +3,7 @@
 from decimal import Decimal
 from typing import Optional
 
-from sqlmodel import Field, Relationship, UniqueConstraint
+from sqlmodel import CheckConstraint, Field, Relationship, UniqueConstraint
 
 from ..base import BaseEntity
 
@@ -19,6 +19,18 @@ class ResidueFactor(BaseEntity, table=True):
     __tablename__ = "residue_factor"
     __table_args__ = (
         UniqueConstraint("resource_id", "factor_type", name="uq_residue_factor_resource_id_factor_type"),
+        CheckConstraint(
+            "moisture_content IS NULL OR (moisture_content >= 0 AND moisture_content < 1)",
+            name="ck_residue_factor_moisture_content_range",
+        ),
+        CheckConstraint(
+            "processing_share IS NULL OR (processing_share > 0 AND processing_share <= 1)",
+            name="ck_residue_factor_processing_share_range",
+        ),
+        CheckConstraint(
+            "collectible_fraction IS NULL OR (collectible_fraction >= 0 AND collectible_fraction <= 1)",
+            name="ck_residue_factor_collectible_fraction_range",
+        ),
     )
 
     # Foreign keys

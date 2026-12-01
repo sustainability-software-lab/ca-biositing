@@ -657,6 +657,9 @@ class TestResidueFactorMetadataTransform:
                     "collectible_fraction": "0.35",
                     "is_substream": "FALSE",
                     "retention_basis": "Muth et al. (2013) Table 4 MRH (35%)",
+                    "basis_description": "",
+                    "citation_doi_or_url": "https://doi.org/10.1016/J.ApEnergy.2012.07.028",
+                    "literature_citation": "Muth, Bryden & Nelson (2013) Applied Energy 102:403-417",
                     "notes": "gross dry basis",
                 },
                 {
@@ -671,6 +674,9 @@ class TestResidueFactorMetadataTransform:
                     "collectible_fraction": "0.22",
                     "is_substream": "TRUE",
                     "retention_basis": "Muth et al. (2013) Table 4 HGC (22%)",
+                    "basis_description": "Explicit Basis Preserved",
+                    "citation_doi_or_url": "https://example.org/CaseSensitive/Path.pdf",
+                    "literature_citation": "Pordesimo et al. (2004)",
                     "notes": "substream",
                 },
             ]
@@ -702,7 +708,12 @@ class TestResidueFactorMetadataTransform:
         assert bool(result.loc[0, "is_substream"]) is False
         assert bool(result.loc[1, "is_substream"]) is True
         assert result.loc[1, "collectible_fraction"] == Decimal("0.22")
-        assert "muth et al. (2013)" in str(result.loc[0, "basis_description"]).lower()
+        # Exact case preservation & per-row retention_basis -> basis_description fallback
+        assert result.loc[0, "basis_description"] == "Muth et al. (2013) Table 4 MRH (35%)"
+        assert result.loc[1, "basis_description"] == "Explicit Basis Preserved"
+        assert result.loc[0, "citation_doi_or_url"] == "https://doi.org/10.1016/J.ApEnergy.2012.07.028"
+        assert result.loc[1, "citation_doi_or_url"] == "https://example.org/CaseSensitive/Path.pdf"
+        assert result.loc[0, "literature_citation"] == "Muth, Bryden & Nelson (2013) Applied Energy 102:403-417"
 
 
 if __name__ == "__main__":
