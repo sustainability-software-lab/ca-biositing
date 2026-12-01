@@ -31,8 +31,13 @@ from sqlalchemy.orm import Session
 from ca_biositing.datamodels.biocirv_public_views import (
     BIOCIRV_PUBLIC_VIEW_NAMES,
     mv_analytical_summary,
+    mv_parameters,
     mv_resources,
     register_sqlite_udfs,
+)
+from ca_biositing.datamodels.biocirv_public_views.mv_parameters import (
+    CURATED_ICP_ELEMENTS_DESCRIPTION,
+    CURATED_PARAMETER_DESCRIPTIONS,
 )
 from ca_biositing.datamodels.models.aim1_records import (
     CalorimetryRecord,
@@ -85,6 +90,7 @@ from ca_biositing.datamodels.models.sample_preparation.prepared_sample import (
 ALL_PUBLIC_VIEWS = {
     "mv_resources": mv_resources,
     "mv_analytical_summary": mv_analytical_summary,
+    "mv_parameters": mv_parameters,
 }
 
 
@@ -353,7 +359,7 @@ def test_functional_execution_and_qc_governance(biocirv_engine):
         pag = PrimaryAgProduct(id=1, name="Almonds")
         res_almond = Resource(
             id=1,
-            name="almond_hulls",
+            name="almond hulls",
             resource_code="ALM-HULL",
             description="Almond hulls",
             resource_class_id=1,
@@ -753,7 +759,7 @@ def test_functional_execution_and_qc_governance(biocirv_engine):
         res_rows = session.execute(mv_resources).mappings().all()
         assert len(res_rows) == 1
         r_row = res_rows[0]
-        assert r_row["resource_name"] == "almond_hulls"
+        assert r_row["resource_name"] == "almond hulls"
         assert r_row["field_sample_count"] == 1
         assert r_row["prepared_sample_count"] == 1
         assert r_row["provider_count"] == 1
@@ -908,7 +914,7 @@ def test_functional_execution_and_qc_governance(biocirv_engine):
             r["resource_name"]: r
             for r in session.execute(mv_resources).mappings().all()
         }
-        assert set(res_by_name.keys()) == {"almond_hulls", "walnut shells"}
+        assert set(res_by_name.keys()) == {"almond hulls", "walnut shells"}
         walnut_meta = res_by_name["walnut shells"]
         assert walnut_meta["description"] == "Primary canonical walnut description"
         assert walnut_meta["resource_class"] == "Agricultural Byproduct"
@@ -982,3 +988,257 @@ def test_refresh_all_views_warns_on_zero_rows_when_log_summary_is_false(
         in captured
     )
     assert "mv_analytical_summary dropped" not in captured
+
+
+def test_biocirv_public_restricted_to_full_portal_resources(biocirv_engine):
+    """Verify biocirv_public only includes resources in its Stage 1 allowlist."""
+    with Session(biocirv_engine) as session:
+        u_pct = Unit(id=1, name="%")
+        p_moisture = Parameter(id=1, name="moisture", standard_unit_id=1)
+        rc = ResourceClass(id=1, name="Agricultural Byproduct")
+        pag = PrimaryAgProduct(id=1, name="Almonds")
+        res_full = Resource(
+            id=1,
+            name="Almond Shells",
+            resource_class_id=1,
+            primary_ag_product_id=1,
+        )
+        res_no_profile = Resource(
+            id=2,
+            name="Rice Straw",
+            resource_class_id=1,
+            primary_ag_product_id=1,
+        )
+        prov = Provider(id=1, codename="PROVIDER_ALPHA")
+        fs_full = FieldSample(id=1, name="FS-FULL", resource_id=1, provider_id=1)
+        fs_no_profile = FieldSample(id=2, name="FS-NO-PROF", resource_id=2, provider_id=1)
+        ps_full = PreparedSample(id=1, name="PS-FULL", field_sample_id=1)
+        ps_no_profile = PreparedSample(id=2, name="PS-NO-PROF", field_sample_id=2)
+        prox_full = ProximateRecord(
+            id=1,
+            record_id="PROX-FULL",
+            resource_id=1,
+            prepared_sample_id=1,
+            qc_pass="pass",
+            created_at=datetime(2026, 6, 1),
+        )
+        prox_no_profile = ProximateRecord(
+            id=2,
+            record_id="PROX-NO-PROF",
+            resource_id=2,
+            prepared_sample_id=2,
+            qc_pass="pass",
+            created_at=datetime(2026, 6, 1),
+        )
+        obs_full = Observation(
+            id=1,
+            record_id="PROX-FULL",
+            record_type="proximate_record",
+            parameter_id=1,
+            value=2.0,
+            unit_id=1,
+        )
+        obs_no_profile = Observation(
+            id=2,
+            record_id="PROX-NO-PROF",
+            record_type="proximate_record",
+            parameter_id=1,
+            value=2.0,
+            unit_id=1,
+        )
+        session.add_all(
+            [
+                u_pct,
+                p_moisture,
+                rc,
+                pag,
+                res_full,
+                res_no_profile,
+                prov,
+                fs_full,
+                fs_no_profile,
+                ps_full,
+                ps_no_profile,
+                prox_full,
+                prox_no_profile,
+                obs_full,
+                obs_no_profile,
+            ]
+        )
+        session.commit()
+
+        res_rows = session.execute(mv_resources).mappings().all()
+        assert [r["resource_name"] for r in res_rows] == ["almond shells"]
+
+        summary_rows = session.execute(mv_analytical_summary).mappings().all()
+        assert {r["resource_name"] for r in summary_rows} == {"almond shells"}
+
+        param_rows = session.execute(mv_parameters).mappings().all()
+        assert len(param_rows) == 1
+        assert param_rows[0]["resource_count"] == 1
+        assert param_rows[0]["observation_count"] == 1
+
+
+def test_mv_parameters_curated_descriptions_and_fallback(biocirv_engine):
+    """Verify curated parameter definitions take precedence and fall back to Parameter.description."""
+    with Session(biocirv_engine) as session:
+        u_pct = Unit(id=1, name="%")
+        u_ppm = Unit(id=2, name="ppm")
+        session.add_all([u_pct, u_ppm])
+
+        params = [
+            Parameter(
+                id=1,
+                name="moisture",
+                standard_unit_id=1,
+                description="DB moisture text that curated text should override",
+            ),
+            Parameter(id=2, name="total solids", standard_unit_id=1),
+            Parameter(id=3, name="ash", standard_unit_id=1),
+            Parameter(id=4, name="volatile solids", standard_unit_id=1),
+            Parameter(id=5, name="glucose", standard_unit_id=1),
+            Parameter(id=6, name="glucan", standard_unit_id=1),
+            Parameter(id=7, name="xylose", standard_unit_id=1),
+            Parameter(id=8, name="xylan", standard_unit_id=1),
+            Parameter(id=9, name="lignin+", standard_unit_id=1),
+            Parameter(
+                id=10,
+                name="extractives",
+                standard_unit_id=1,
+                description="Solvent-extractable non-structural components.",
+            ),
+            Parameter(id=11, name="calcium", standard_unit_id=2),
+        ]
+        session.add_all(params)
+
+        res = Resource(id=1, name="Walnut Shells")
+        prov = Provider(id=1, codename="PROVIDER_ALPHA")
+        fs = FieldSample(id=1, name="FS-1", resource_id=1, provider_id=1)
+        ps = PreparedSample(id=1, name="PS-1", field_sample_id=1)
+        prox = ProximateRecord(
+            id=1,
+            record_id="PROX-1",
+            resource_id=1,
+            prepared_sample_id=1,
+            qc_pass="pass",
+            created_at=datetime(2026, 6, 1),
+        )
+        comp = CompositionalRecord(
+            id=1,
+            record_id="COMP-1",
+            resource_id=1,
+            prepared_sample_id=1,
+            qc_pass="pass",
+            created_at=datetime(2026, 6, 1),
+        )
+        icp = IcpRecord(
+            id=1,
+            record_id="ICP-1",
+            resource_id=1,
+            prepared_sample_id=1,
+            qc_pass="pass",
+            created_at=datetime(2026, 6, 1),
+        )
+        session.add_all([res, prov, fs, ps, prox, comp, icp])
+
+        obs = [
+            # Proximate (moisture 10 + ash 5 + volatile solids 85 = 100, within 95-105;
+            # total solids 90 is excluded from proximate_sum)
+            Observation(id=1, record_id="PROX-1", record_type="proximate_record", parameter_id=1, value=10.0, unit_id=1),
+            Observation(id=2, record_id="PROX-1", record_type="proximate_record", parameter_id=2, value=90.0, unit_id=1),
+            Observation(id=3, record_id="PROX-1", record_type="proximate_record", parameter_id=3, value=5.0, unit_id=1),
+            Observation(id=4, record_id="PROX-1", record_type="proximate_record", parameter_id=4, value=85.0, unit_id=1),
+            # Compositional (glucan 40 + xylan 20 + lignin+ 25 = 85, within 40-105)
+            Observation(id=5, record_id="COMP-1", record_type="compositional_record", parameter_id=5, value=44.0, unit_id=1),
+            Observation(id=6, record_id="COMP-1", record_type="compositional_record", parameter_id=6, value=40.0, unit_id=1),
+            Observation(id=7, record_id="COMP-1", record_type="compositional_record", parameter_id=7, value=22.0, unit_id=1),
+            Observation(id=8, record_id="COMP-1", record_type="compositional_record", parameter_id=8, value=20.0, unit_id=1),
+            Observation(id=9, record_id="COMP-1", record_type="compositional_record", parameter_id=9, value=25.0, unit_id=1),
+            Observation(id=10, record_id="COMP-1", record_type="compositional_record", parameter_id=10, value=3.0, unit_id=1),
+            # ICP-OES (ppm <= 500000)
+            Observation(id=11, record_id="ICP-1", record_type="icp_record", parameter_id=11, value=1500.0, unit_id=2),
+        ]
+        session.add_all(obs)
+        session.commit()
+
+        rows = session.execute(mv_parameters).mappings().all()
+        by_key = {(r["analysis_type"], r["parameter_name"]): r for r in rows}
+
+        # Curated text takes precedence over Parameter.description
+        assert (
+            by_key[("proximate", "moisture")]["parameter_description"]
+            == CURATED_PARAMETER_DESCRIPTIONS["moisture"]
+        )
+        assert by_key[("proximate", "moisture")]["analysis_label"] == "Proximate"
+        assert (
+            by_key[("proximate", "total solids")]["parameter_description"]
+            == CURATED_PARAMETER_DESCRIPTIONS["total solids"]
+        )
+        assert (
+            by_key[("proximate", "ash")]["parameter_description"]
+            == CURATED_PARAMETER_DESCRIPTIONS["ash"]
+        )
+        assert (
+            by_key[("proximate", "volatile solids")]["parameter_description"]
+            == CURATED_PARAMETER_DESCRIPTIONS["volatile solids"]
+        )
+        assert (
+            by_key[("compositional", "glucose")]["parameter_description"]
+            == CURATED_PARAMETER_DESCRIPTIONS["glucose"]
+        )
+        assert by_key[("compositional", "glucose")]["analysis_label"] == "Compositional"
+        assert (
+            by_key[("compositional", "glucan")]["parameter_description"]
+            == CURATED_PARAMETER_DESCRIPTIONS["glucan"]
+        )
+        assert (
+            by_key[("compositional", "xylose")]["parameter_description"]
+            == CURATED_PARAMETER_DESCRIPTIONS["xylose"]
+        )
+        assert (
+            by_key[("compositional", "xylan")]["parameter_description"]
+            == CURATED_PARAMETER_DESCRIPTIONS["xylan"]
+        )
+        assert (
+            by_key[("compositional", "lignin+")]["parameter_description"]
+            == CURATED_PARAMETER_DESCRIPTIONS["lignin"]
+        )
+        # Fallback to Parameter.description for uncurated parameter
+        assert (
+            by_key[("compositional", "extractives")]["parameter_description"]
+            == "Solvent-extractable non-structural components."
+        )
+        # ICP-OES element gets curated ICP-OES description
+        assert (
+            by_key[("icp", "calcium")]["parameter_description"]
+            == CURATED_ICP_ELEMENTS_DESCRIPTION
+        )
+        assert by_key[("icp", "calcium")]["analysis_label"] == "ICP-OES"
+
+
+def test_migration_0031_is_scoped_exclusively_to_biocirv_public():
+    """Verify migration 0031 updates only biocirv_public views and adds mv_parameters."""
+    repo_root = Path(__file__).resolve().parents[4]
+    migration_path = (
+        repo_root
+        / "alembic"
+        / "versions"
+        / "0031_filter_biocirv_public_to_full_profile_resources_and_add_mv_parameters.py"
+    )
+    content = migration_path.read_text(encoding="utf-8")
+
+    assert "CREATE MATERIALIZED VIEW biocirv_public.mv_parameters AS" in content
+    assert "idx_mv_biocirv_parameters_key" in content
+    expected_stage1_resources = (
+        "almond shells",
+        "almond hulls",
+        "almond branches",
+        "grape pomace",
+        "grape stem",
+        "walnut shells",
+        "walnut tree sticks",
+    )
+    for resource_name in expected_stage1_resources:
+        assert f"'{resource_name}'" in content
+    assert "mv_biomass_search" not in content
+    assert "analysis_data_view" not in content
