@@ -107,9 +107,14 @@ def upgrade() -> None:
         op.execute(f"""
             DO $$
             BEGIN
-                IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '{owner}') THEN
-                    EXECUTE 'ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA biocirv_public GRANT SELECT ON TABLES TO biocirv_readonly';
-                END IF;
+                EXECUTE format(
+                    'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA biocirv_public GRANT SELECT ON TABLES TO biocirv_readonly',
+                    '{owner}'
+                );
+            EXCEPTION
+                WHEN undefined_object THEN NULL;
+                WHEN insufficient_privilege THEN
+                    RAISE NOTICE 'Skipping ALTER DEFAULT PRIVILEGES for role % due to insufficient privileges', '{owner}';
             END
             $$;
         """)
