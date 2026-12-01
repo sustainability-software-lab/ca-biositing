@@ -138,7 +138,10 @@ DEPLOY_ENV=$DEPLOY_ENV IMAGE_TAG=<short-sha> pixi run -e deployment cloud-migrat
 Or from your machine through the proxy:
 
 ```bash
-POSTGRES_HOST=localhost POSTGRES_PORT=$PGPORT pixi run migrate
+DATABASE_URL="" INSTANCE_CONNECTION_NAME="" \
+  POSTGRES_HOST="$PGHOST" POSTGRES_PORT="$PGPORT" \
+  POSTGRES_USER="$PGUSER" POSTGRES_PASSWORD="$PGPASSWORD" POSTGRES_DB="$PGDATABASE" \
+  pixi run migrate
 ```
 
 ## Step 4: Verify

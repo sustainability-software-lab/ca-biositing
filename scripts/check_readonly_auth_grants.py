@@ -50,7 +50,7 @@ def find_schema_violations(conn: sa.Connection, schemas: set[str]) -> list[str]:
         if conn.execute(
             sa.text(
                 "SELECT 1 FROM pg_default_acl d, aclexplode(d.defaclacl) a "
-                "WHERE d.defaclnamespace = CAST(:s AS regnamespace) "
+                "WHERE d.defaclnamespace IN (0, CAST(:s AS regnamespace)) "
                 "AND a.grantee = CAST(:role AS regrole)"
             ),
             {"role": READONLY_ROLE, "s": schema},
