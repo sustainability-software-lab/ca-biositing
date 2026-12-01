@@ -19,7 +19,11 @@ from ca_biositing.datamodels.data_portal_views import (
     mv_biomass_volume_estimate,
     mv_usda_county_production,
 )
-from ca_biositing.datamodels.data_portal_views.common import EXCLUDED_PROVIDERS, EXCLUDED_RESOURCES
+from ca_biositing.datamodels.data_portal_views.common import (
+    EXCLUDED_PROVIDERS,
+    EXCLUDED_RESOURCES,
+    EXCLUDED_VOLUME_SUBSTREAMS,
+)
 
 
 def compile_sql(select_expr) -> str:
@@ -177,3 +181,24 @@ def test_data_portal_analytical_views_apply_etl_load_date_filter():
         sql = compile_sql(view_expr).lower()
         assert "created_at" in sql
         assert "2026-12-31" in sql
+
+
+def test_mv_biomass_volume_estimate_excludes_corn_stover_substreams():
+    """Issue #507: corn stover substreams must be excluded from mv_biomass_volume_estimate
+    to prevent 1.826x double-counting, while remaining visible in mv_biomass_composition."""
+    vol_sql = compile_sql(mv_biomass_volume_estimate).lower()
+    comp_sql = compile_sql(mv_biomass_composition).lower()
+    for substream in ["corn stover stalks", "corn stover cobs", "corn stover husks"]:
+        assert substream in EXCLUDED_VOLUME_SUBSTREAMS
+        assert substream in vol_sql
+        assert substream not in comp_sql
+
+
+def test_mv_biomass_volume_estimate_path_e_converts_corn_bushels_not_silage_tons():
+    """Issue #507: Path E must convert corn grain bushels ('bu'/'bushels') at 0.028 tons/bu
+    and never apply residue factors to USDA Census corn 'tons' (silage)."""
+    sql = compile_sql(mv_biomass_volume_estimate).lower()
+    assert "0.028" in sql
+    assert "'bu'" in sql
+    assert "'bushels'" in sql
+    assert "usda_commodity.name" in sql

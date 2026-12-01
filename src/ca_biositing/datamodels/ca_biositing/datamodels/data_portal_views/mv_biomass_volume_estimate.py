@@ -24,7 +24,10 @@ Required indexes:
 from sqlalchemy import select, func, union_all, literal, case, cast, String, Integer, Numeric, and_, or_, text
 from sqlalchemy.orm import aliased
 
-from ca_biositing.datamodels.data_portal_views.common import get_resource_filter, get_min_year_filter
+from ca_biositing.datamodels.data_portal_views.common import (
+    get_min_year_filter,
+    get_volume_resource_filter,
+)
 from ca_biositing.datamodels.models.resource_information.resource import Resource
 from ca_biositing.datamodels.models.resource_information.primary_ag_product import PrimaryAgProduct
 from ca_biositing.datamodels.models.resource_information.residue_factor import ResidueFactor
@@ -121,7 +124,7 @@ production_based_volumes = select(
  .where(and_(
      ResidueFactor.factor_type == "weight",
      get_min_year_filter(CountyAgReportRecord.data_year),
-     get_resource_filter(Resource),
+     get_volume_resource_filter(Resource),
      func.lower(Place.county_name).in_(["san joaquin", "stanislaus", "merced"])
  ))\
  .group_by(
@@ -192,7 +195,7 @@ census_based_volumes = select(
      ResidueFactor.prune_trim_yield.isnot(None),
      ResidueFactor.factor_type != "area",
      get_min_year_filter(UsdaCensusRecord.year),
-     get_resource_filter(Resource),
+     get_volume_resource_filter(Resource),
      func.lower(Place.county_name).in_(["san joaquin", "stanislaus", "merced"])
  ))\
  .group_by(
@@ -267,7 +270,7 @@ commodity_direct_volumes = select(
  .outerjoin(Unit, Observation.unit_id == Unit.id)\
  .where(and_(
      get_min_year_filter(CountyAgReportRecord.data_year),
-     get_resource_filter(Resource),
+     get_volume_resource_filter(Resource),
      func.lower(Place.county_name).in_(["san joaquin", "stanislaus", "merced"])
  ))\
  .group_by(
@@ -343,7 +346,7 @@ acreage_based_volumes = select(
 .outerjoin(ObsUnit, Observation.unit_id == ObsUnit.id)\
 .where(and_(
   get_min_year_filter(UsdaCensusRecord.year),
-  get_resource_filter(Resource),
+  get_volume_resource_filter(Resource),
   func.lower(Place.county_name).in_(["san joaquin", "stanislaus", "merced"])
 ))\
 .group_by(
@@ -364,8 +367,55 @@ acreage_based_volumes = select(
 
 
 # Path E: Census Production-based volume estimation
-# Uses USDA census production values × residue_factors (weight type)
-# This is specifically for crops like corn where we have census production data but not county ag report data
+# Uses USDA census production values × residue_factors (weight type).
+# Silage-vs-grain guard (#507): for corn, USDA Census 'tons' is whole-plant
+# corn silage (zero harvestable stover), whereas grain corn is reported in
+# bushels ('bu'/'bushels') and converted at 56 lb/bu = 0.028 short tons/bu.
+_CORN_BUSHEL_TO_TONS = 0.028
+_is_corn_commodity = func.lower(UsdaCommodity.name).like("%corn%")
+_path_e_production_expr = func.avg(
+    case(
+        (
+            and_(
+                func.lower(Parameter.name) == "production",
+                _is_corn_commodity,
+                func.lower(ObsUnit.name).in_(["bu", "bushels"]),
+            ),
+            Observation.value * _CORN_BUSHEL_TO_TONS,
+        ),
+        (
+            and_(
+                func.lower(Parameter.name) == "production",
+                ~_is_corn_commodity,
+                func.lower(ObsUnit.name) == "tons",
+            ),
+            Observation.value,
+        ),
+        else_=None,
+    )
+)
+_path_e_unit_expr = func.max(
+    case(
+        (
+            and_(
+                func.lower(Parameter.name) == "production",
+                _is_corn_commodity,
+                func.lower(ObsUnit.name).in_(["bu", "bushels"]),
+            ),
+            literal("tons"),
+        ),
+        (
+            and_(
+                func.lower(Parameter.name) == "production",
+                ~_is_corn_commodity,
+                func.lower(ObsUnit.name) == "tons",
+            ),
+            ObsUnit.name,
+        ),
+        else_=None,
+    )
+)
+
 census_production_based_volumes = select(
     Resource.id.label("resource_id"),
     Resource.name.label("resource_name"),
@@ -375,29 +425,29 @@ census_production_based_volumes = select(
     Place.state_name.label("state"),
     UsdaCensusRecord.year.label("dataset_year"),
     cast(UsdaCensusRecord.id, String).label("record_id"),
-    # Aggregate observations for production volume (preferring tons)
-    func.avg(case((and_(func.lower(Parameter.name) == "production", func.lower(ObsUnit.name) == "tons"), Observation.value), else_=None)).label("primary_product_volume"),
+    # Aggregate observations for production volume (grain bushels -> tons for corn; tons otherwise)
+    _path_e_production_expr.label("primary_product_volume"),
     # Harvested acres for the crop (census parameter is 'area harvested' in 'acres')
     _harvested_acres_expr.label("county_crop_acres"),
     # Capture unit from observations
-    func.max(case((and_(func.lower(Parameter.name) == "production", func.lower(ObsUnit.name) == "tons"), ObsUnit.name), else_=None)).label("volume_unit"),
+    _path_e_unit_expr.label("volume_unit"),
     # Residue factor values
     ResidueFactor.factor_min,
     ResidueFactor.factor_mid,
     ResidueFactor.factor_max,
     # Calculated volumes (min, mid, max)
-    (func.avg(case((and_(func.lower(Parameter.name) == "production", func.lower(ObsUnit.name) == "tons"), Observation.value), else_=None)) * ResidueFactor.factor_min).label("estimated_residue_volume_min"),
-    (func.avg(case((and_(func.lower(Parameter.name) == "production", func.lower(ObsUnit.name) == "tons"), Observation.value), else_=None)) * ResidueFactor.factor_mid).label("estimated_residue_volume_mid"),
-    (func.avg(case((and_(func.lower(Parameter.name) == "production", func.lower(ObsUnit.name) == "tons"), Observation.value), else_=None)) * ResidueFactor.factor_max).label("estimated_residue_volume_max"),
+    (_path_e_production_expr * ResidueFactor.factor_min).label("estimated_residue_volume_min"),
+    (_path_e_production_expr * ResidueFactor.factor_mid).label("estimated_residue_volume_mid"),
+    (_path_e_production_expr * ResidueFactor.factor_max).label("estimated_residue_volume_max"),
     literal("census_production_based").label("volume_source"),
     literal("dry_tons").label("biomass_unit")
-).select_from(UsdaCensusRecord) .join(ResourceUsdaCommodityMap, ResourceUsdaCommodityMap.usda_commodity_id == UsdaCensusRecord.commodity_code) .join(Resource, Resource.id == ResourceUsdaCommodityMap.resource_id) .join(ResidueFactor, ResidueFactor.resource_id == Resource.id) .join(Place, UsdaCensusRecord.geoid == Place.geoid) .outerjoin(Observation, and_(
+).select_from(UsdaCensusRecord) .join(UsdaCommodity, UsdaCensusRecord.commodity_code == UsdaCommodity.id) .join(ResourceUsdaCommodityMap, ResourceUsdaCommodityMap.usda_commodity_id == UsdaCensusRecord.commodity_code) .join(Resource, Resource.id == ResourceUsdaCommodityMap.resource_id) .join(ResidueFactor, ResidueFactor.resource_id == Resource.id) .join(Place, UsdaCensusRecord.geoid == Place.geoid) .outerjoin(Observation, and_(
      Observation.record_id == cast(UsdaCensusRecord.id, String),
      Observation.record_type == "usda_census_record"
  )) .outerjoin(Parameter, Observation.parameter_id == Parameter.id) .outerjoin(ObsUnit, Observation.unit_id == ObsUnit.id) .where(and_(
      ResidueFactor.factor_type == "weight",
      get_min_year_filter(UsdaCensusRecord.year),
-     get_resource_filter(Resource),
+     get_volume_resource_filter(Resource),
      func.lower(Place.county_name).in_(["san joaquin", "stanislaus", "merced"]),
      # Only include resources that don't have production data in county ag reports
      # to avoid double counting
