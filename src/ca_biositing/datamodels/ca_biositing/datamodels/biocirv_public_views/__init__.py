@@ -15,7 +15,6 @@ All views are governed by the centralized QC and privacy filter helpers in
 - `get_etl_load_date_filter`
 - `get_icp_filter`
 - `get_sum_constraints_subquery`
-- `FULL_PORTAL_RESOURCES`
 """
 
 from __future__ import annotations
@@ -26,20 +25,28 @@ from typing import Any
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
-from ca_biositing.datamodels.data_portal_views.common import FULL_PORTAL_RESOURCES
-
 BIOCIRV_PUBLIC_SCHEMA = "biocirv_public"
 
 # Stage 1 release scope filters for biocirv_public.
 # `BIOCIRV_PUBLIC_ALLOWED_ANALYSIS_TYPES` restricts included analysis types.
-# `BIOCIRV_PUBLIC_ALLOWED_RESOURCES` restricts included resources to those with
-# a 'full' profile in `data_portal.mv_biomass_search` (`FULL_PORTAL_RESOURCES`).
+# `BIOCIRV_PUBLIC_ALLOWED_RESOURCES` is an explicit public-release allowlist
+# (currently matching the 7 'full'-profile resources in `FULL_PORTAL_RESOURCES`,
+# kept separate so a UI `portal_status` change cannot silently publish new
+# resources to Zenodo or `/v1/public`).
 BIOCIRV_PUBLIC_ALLOWED_ANALYSIS_TYPES: tuple[str, ...] = (
     "proximate",
     "compositional",
     "icp",
 )
-BIOCIRV_PUBLIC_ALLOWED_RESOURCES: tuple[str, ...] = tuple(FULL_PORTAL_RESOURCES)
+BIOCIRV_PUBLIC_ALLOWED_RESOURCES: tuple[str, ...] = (
+    "almond shells",
+    "almond hulls",
+    "almond branches",
+    "grape pomace",
+    "grape stem",
+    "walnut shells",
+    "walnut tree sticks",
+)
 
 # Materialized views in biocirv_public.
 BIOCIRV_PUBLIC_VIEW_NAMES: tuple[str, ...] = (

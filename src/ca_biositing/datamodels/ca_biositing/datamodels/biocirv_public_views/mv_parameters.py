@@ -3,9 +3,10 @@
 Parameter data dictionary (`biocirv_public.mv_parameters`).
 
 Grain:
-    One row per `(analysis_type, parameter_name, unit_name)` observed in
-    `biocirv_public` (`mv_analytical_observations`), providing curated public
-    parameter definitions and Stage 1 dataset coverage counts.
+    One row per `(analysis_type, parameter_name, unit_name)` observed in the
+    inlined `_base_observations.mv_analytical_observations` SQLAlchemy query,
+    providing curated public parameter definitions and Stage 1 dataset coverage
+    counts.
 
 Description Precedence:
     Curated Stage 1 definitions (`CURATED_PARAMETER_DESCRIPTIONS` and

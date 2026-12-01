@@ -29,7 +29,6 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from ca_biositing.datamodels.biocirv_public_views import (
-    BIOCIRV_PUBLIC_ALLOWED_RESOURCES,
     BIOCIRV_PUBLIC_VIEW_NAMES,
     mv_analytical_summary,
     mv_parameters,
@@ -40,7 +39,6 @@ from ca_biositing.datamodels.biocirv_public_views.mv_parameters import (
     CURATED_ICP_ELEMENTS_DESCRIPTION,
     CURATED_PARAMETER_DESCRIPTIONS,
 )
-from ca_biositing.datamodels.data_portal_views.common import FULL_PORTAL_RESOURCES
 from ca_biositing.datamodels.models.aim1_records import (
     CalorimetryRecord,
     CompositionalRecord,
@@ -993,9 +991,7 @@ def test_refresh_all_views_warns_on_zero_rows_when_log_summary_is_false(
 
 
 def test_biocirv_public_restricted_to_full_portal_resources(biocirv_engine):
-    """Verify biocirv_public only includes resources with portal_status='full'."""
-    assert BIOCIRV_PUBLIC_ALLOWED_RESOURCES == tuple(FULL_PORTAL_RESOURCES)
-
+    """Verify biocirv_public only includes resources in its Stage 1 allowlist."""
     with Session(biocirv_engine) as session:
         u_pct = Unit(id=1, name="%")
         p_moisture = Parameter(id=1, name="moisture", standard_unit_id=1)
@@ -1146,7 +1142,8 @@ def test_mv_parameters_curated_descriptions_and_fallback(biocirv_engine):
         session.add_all([res, prov, fs, ps, prox, comp, icp])
 
         obs = [
-            # Proximate (sum = 10 + 5 + 85 = 100, within 95-105)
+            # Proximate (moisture 10 + ash 5 + volatile solids 85 = 100, within 95-105;
+            # total solids 90 is excluded from proximate_sum)
             Observation(id=1, record_id="PROX-1", record_type="proximate_record", parameter_id=1, value=10.0, unit_id=1),
             Observation(id=2, record_id="PROX-1", record_type="proximate_record", parameter_id=2, value=90.0, unit_id=1),
             Observation(id=3, record_id="PROX-1", record_type="proximate_record", parameter_id=3, value=5.0, unit_id=1),
@@ -1232,7 +1229,16 @@ def test_migration_0031_is_scoped_exclusively_to_biocirv_public():
 
     assert "CREATE MATERIALIZED VIEW biocirv_public.mv_parameters AS" in content
     assert "idx_mv_biocirv_parameters_key" in content
-    for resource_name in FULL_PORTAL_RESOURCES:
+    expected_stage1_resources = (
+        "almond shells",
+        "almond hulls",
+        "almond branches",
+        "grape pomace",
+        "grape stem",
+        "walnut shells",
+        "walnut tree sticks",
+    )
+    for resource_name in expected_stage1_resources:
         assert f"'{resource_name}'" in content
     assert "mv_biomass_search" not in content
     assert "analysis_data_view" not in content

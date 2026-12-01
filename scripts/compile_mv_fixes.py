@@ -331,6 +331,10 @@ CREATE MATERIALIZED VIEW {schema}.{view_name} AS
     default_priv_block = ""
     if "biocirv_public" in target_schemas:
         default_priv_block = """
+    # NOTE: On Cloud SQL, migrations run as non-superuser `biocirv_user`, so
+    # ALTER DEFAULT PRIVILEGES FOR ROLE postgres is skipped with a NOTICE.
+    # The explicit GRANT SELECT ON ALL TABLES above is what is load-bearing
+    # for materialized views created in migrations.
     for owner in ["biocirv_user", "postgres"]:
         op.execute(f\"\"\"
             DO $$
