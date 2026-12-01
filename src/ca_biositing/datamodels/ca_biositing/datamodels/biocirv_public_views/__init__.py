@@ -1,10 +1,11 @@
 """BioCirV Public Dataset (`biocirv_public`) materialized views package.
 
-This package provides SQLAlchemy `select()` expressions for the 2 materialized
+This package provides SQLAlchemy `select()` expressions for the 3 materialized
 views in the `biocirv_public` PostgreSQL schema supporting the BioCirV Living
 Dataset (Stage 1 Zenodo release and `/v1/public` open API):
 - `mv_analytical_summary`
 - `mv_resources`
+- `mv_parameters`
 
 All views are governed by the centralized QC and privacy filter helpers in
 `ca_biositing.datamodels.data_portal_views.common`:
@@ -14,6 +15,7 @@ All views are governed by the centralized QC and privacy filter helpers in
 - `get_etl_load_date_filter`
 - `get_icp_filter`
 - `get_sum_constraints_subquery`
+- `FULL_PORTAL_RESOURCES`
 """
 
 from __future__ import annotations
@@ -24,24 +26,26 @@ from typing import Any
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 
+from ca_biositing.datamodels.data_portal_views.common import FULL_PORTAL_RESOURCES
+
 BIOCIRV_PUBLIC_SCHEMA = "biocirv_public"
 
 # Stage 1 release scope filters for biocirv_public.
 # `BIOCIRV_PUBLIC_ALLOWED_ANALYSIS_TYPES` restricts included analysis types.
-# `BIOCIRV_PUBLIC_ALLOWED_RESOURCES` is an optional resource allowlist (lowercased
-# resource names); when empty, all resources passing global `get_resource_filter`
-# are included.
+# `BIOCIRV_PUBLIC_ALLOWED_RESOURCES` restricts included resources to those with
+# a 'full' profile in `data_portal.mv_biomass_search` (`FULL_PORTAL_RESOURCES`).
 BIOCIRV_PUBLIC_ALLOWED_ANALYSIS_TYPES: tuple[str, ...] = (
     "proximate",
     "compositional",
     "icp",
 )
-BIOCIRV_PUBLIC_ALLOWED_RESOURCES: tuple[str, ...] = ()
+BIOCIRV_PUBLIC_ALLOWED_RESOURCES: tuple[str, ...] = tuple(FULL_PORTAL_RESOURCES)
 
 # Materialized views in biocirv_public.
 BIOCIRV_PUBLIC_VIEW_NAMES: tuple[str, ...] = (
     "mv_analytical_summary",
     "mv_resources",
+    "mv_parameters",
 )
 
 
@@ -133,6 +137,7 @@ def register_sqlite_udfs(engine_or_conn: Any) -> None:
 
 
 from .mv_analytical_summary import mv_analytical_summary  # noqa: E402
+from .mv_parameters import mv_parameters  # noqa: E402
 from .mv_resources import mv_resources  # noqa: E402
 
 __all__ = [
@@ -141,6 +146,7 @@ __all__ = [
     "BIOCIRV_PUBLIC_SCHEMA",
     "BIOCIRV_PUBLIC_VIEW_NAMES",
     "mv_analytical_summary",
+    "mv_parameters",
     "mv_resources",
     "register_sqlite_udfs",
 ]

@@ -48,6 +48,7 @@ from ca_biositing.datamodels import views as ca_views
 from ca_biositing.datamodels.biocirv_public_views import (
     mv_resources,
     mv_analytical_summary,
+    mv_parameters,
 )
 
 # Define views with their metadata and index requirements
@@ -197,7 +198,7 @@ VIEWS = [
             "CREATE INDEX idx_usda_census_view_geoid ON ca_biositing.usda_census_view (geoid)",
         ],
     },
-    # biocirv_public schema views (Stage 1 Zenodo release: 2 views)
+    # biocirv_public schema views (Stage 1 Zenodo release: 3 views)
     {
         "name": "mv_resources",
         "schema": "biocirv_public",
@@ -215,6 +216,15 @@ VIEWS = [
             "CREATE UNIQUE INDEX idx_mv_biocirv_summary_key ON biocirv_public.mv_analytical_summary (resource_name, analysis_type, parameter_name, unit_name)",
             "CREATE INDEX idx_mv_biocirv_summary_res_type ON biocirv_public.mv_analytical_summary (resource_name, analysis_type)",
             "CREATE INDEX idx_mv_biocirv_summary_parameter ON biocirv_public.mv_analytical_summary (parameter_name)",
+        ],
+    },
+    {
+        "name": "mv_parameters",
+        "schema": "biocirv_public",
+        "expr": mv_parameters,
+        "indexes": [
+            "CREATE UNIQUE INDEX idx_mv_biocirv_parameters_key ON biocirv_public.mv_parameters (analysis_type, parameter_name, unit_name)",
+            "CREATE INDEX idx_mv_biocirv_parameters_analysis_type ON biocirv_public.mv_parameters (analysis_type)",
         ],
     },
 ]
