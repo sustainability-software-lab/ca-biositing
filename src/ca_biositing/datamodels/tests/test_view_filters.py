@@ -197,8 +197,20 @@ def test_mv_biomass_volume_estimate_excludes_corn_stover_substreams():
 def test_mv_biomass_volume_estimate_path_e_converts_corn_bushels_not_silage_tons():
     """Issue #507: Path E must convert corn grain bushels ('bu'/'bushels') at 0.028 tons/bu
     and never apply residue factors to USDA Census corn 'tons' (silage)."""
-    sql = compile_sql(mv_biomass_volume_estimate).lower()
-    assert "0.028" in sql
-    assert "'bu'" in sql
-    assert "'bushels'" in sql
-    assert "usda_commodity.name" in sql
+    import re
+
+    sql = " ".join(compile_sql(mv_biomass_volume_estimate).lower().split())
+    # Corn branch: gated on usda_commodity.name LIKE '%%corn%%' AND unit IN ('bu', 'bushels') -> * 0.028
+    assert re.search(
+        r"when \(lower\(parameter\.name\) = 'production' and "
+        r"lower\(usda_commodity\.name\) like '%%corn%%' and "
+        r"lower\(obs_unit\.name\) in \('bu', 'bushels'\)\)\s+then observation\.value \* 0\.028",
+        sql,
+    )
+    # Non-corn branch: 'tons' is explicitly negated for '%%corn%%' so silage tons are excluded
+    assert re.search(
+        r"when \(lower\(parameter\.name\) = 'production' and "
+        r"lower\(usda_commodity\.name\) not like '%%corn%%' and "
+        r"lower\(obs_unit\.name\) = 'tons'\)\s+then observation\.value",
+        sql,
+    )

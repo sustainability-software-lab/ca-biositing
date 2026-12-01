@@ -371,6 +371,8 @@ acreage_based_volumes = select(
 # Silage-vs-grain guard (#507): for corn, USDA Census 'tons' is whole-plant
 # corn silage (zero harvestable stover), whereas grain corn is reported in
 # bushels ('bu'/'bushels') and converted at 56 lb/bu = 0.028 short tons/bu.
+# Note: 56 lb/bu applies to field/grain corn (currently the only '%corn%' row
+# in usda_commodity is 'corn  all'; tighten if popcorn/sweet-corn variants are added).
 _CORN_BUSHEL_TO_TONS = 0.028
 _is_corn_commodity = func.lower(UsdaCommodity.name).like("%corn%")
 _path_e_production_expr = func.avg(
