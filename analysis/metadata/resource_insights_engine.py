@@ -199,8 +199,15 @@ def _check_abundance_cutoff(analysis_type: str, parameter: str, unit: str, mean_
     abs_m = abs(float(mean_val))
     u_low = (unit or "").strip().lower()
     p_low = (parameter or "").strip().lower()
-    if analysis_type in ("ICP Elemental Analysis", "XRF Elemental Analysis") or u_low == "ppm":
-        # ICP, XRF, and trace syngas ppm measurements: suppress flags below 100 ppm (0.01 wt%)
+    is_pct_unit = ("%" in u_low) or (u_low in ("pc", "pct", "wt%", "% dw", "% total weight"))
+    is_ppm_unit = u_low in ("ppm", "mg/kg", "ug/g", "µg/g")
+    if analysis_type in ("ICP Elemental Analysis", "XRF Elemental Analysis") or is_ppm_unit:
+        if is_pct_unit:
+            # XRF (or ICP) reported in wt% / %: suppress trace elements below 0.5%
+            if abs_m < 0.5:
+                return True, "<0.5%"
+            return False, None
+        # ICP, XRF (ppm), and trace syngas ppm measurements: suppress flags below 100 ppm (0.01 wt%)
         if abs_m < 100.0:
             return True, "<100 ppm"
         return False, None

@@ -33,7 +33,13 @@ import json
 import math
 from pathlib import Path
 import statistics
+import sys
 from typing import Any
+
+_SCRIPT_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPT_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPT_DIR)
+from resource_insights_engine import _check_abundance_cutoff  # noqa: E402
 
 DEFAULT_SNAPSHOT_PATH = Path(
     "exports/plots/metadata/dashboard_data_snapshot.json"
@@ -847,6 +853,13 @@ def build_workbench_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
                 lab_notes_seen.append(n_val)
         group_lab_note = " | ".join(lab_notes_seen)
 
+        below_cutoff, cutoff_label = _check_abundance_cutoff(
+            first.get("analysis_type", ""),
+            first.get("parameter", ""),
+            first.get("unit", ""),
+            group_stats.get("mean"),
+        )
+
         group_entry = {
             "replicate_group_key": group_key,
             "resource_name": first.get("resource_name", ""),
@@ -868,6 +881,8 @@ def build_workbench_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
             "exp_date": first.get("exp_date", ""),
             "record_table": first.get("record_table", "proximate_record"),
             "rsd_pct": group_stats["rsd_pct"],
+            "below_cutoff": below_cutoff,
+            "cutoff_label": cutoff_label,
             "within_sd": within_sd,
             "between_rsd_pct": between_rsd_pct,
             "between_sd": between_sd,
@@ -963,6 +978,8 @@ def build_workbench_payload(snapshot: dict[str, Any]) -> dict[str, Any]:
                     "flag_types": flag_types,
                     "flag_trigger_value": "; ".join(trigger_parts),
                     "rsd_pct": group_stats["rsd_pct"],
+                    "below_cutoff": below_cutoff,
+                    "cutoff_label": cutoff_label,
                     "within_sd": within_sd,
                     "between_rsd_pct": between_rsd_pct,
                     "between_sd": between_sd,
@@ -1974,6 +1991,13 @@ def render_workbench_html(payload: dict[str, Any]) -> str:
       </div>
       <div class="interactive-quick-filter-bar" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border-color);font-size:11.5px;">
         <span style="font-weight:700;color:var(--text-muted);">Quick Session Triage:</span>
+        <button type="button" class="btn" id="btn-quick-filter-rsd20" onclick="window.setQuickFlagFilter && window.setQuickFlagFilter('rsd_gt_20')" style="padding:3px 9px;font-size:11px;border-color:rgba(239,68,68,0.55);color:#f87171;">
+          ⚑ High RSD &gt; 20%
+        </button>
+        <label style="display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:6px;border:1px solid var(--border-color);background:var(--bg-subtle, rgba(15,23,42,0.4));cursor:pointer;font-size:11px;" title="Hide trace-level elemental (&lt;100 ppm ICP/XRF) and low-abundance flags from the queue">
+          <input type="checkbox" id="filter-suppress-trace" checked onchange="window.toggleWorkbenchSuppressTrace && window.toggleWorkbenchSuppressTrace(this.checked)" />
+          <span>Suppress trace (&lt;100 ppm)</span>
+        </label>
         <button type="button" class="btn" id="btn-quick-filter-interactive" onclick="window.setQuickFlagFilter && window.setQuickFlagFilter('interactive_session')" style="padding:3px 9px;font-size:11px;">
           ⚡ All Interactive Session Flags
         </button>
@@ -3339,6 +3363,14 @@ def render_workbench_html(payload: dict[str, Any]) -> str:
 
       function matchesFacetFilters(dec) {
         var f = state.filters;
+        if (f.suppressTrace !== false && dec.below_cutoff) {
+          var decFlagsForTrace = dec.flag_types || dec.flags || (dec.flag_type ? [dec.flag_type] : []);
+          var hasManualOrInteractive =
+            decFlagsForTrace.indexOf("analyst_flagged") !== -1 ||
+            decFlagsForTrace.indexOf("visualizer_flagged") !== -1 ||
+            decFlagsForTrace.indexOf("stat_snapshot_flagged") !== -1;
+          if (!hasManualOrInteractive) return false;
+        }
         if (f.resource && dec.resource_name !== f.resource) return false;
         if (f.analysisType && f.analysisType !== "all") {
           var exactMatch = dec.analysis_type === f.analysisType;
@@ -3556,6 +3588,13 @@ def render_workbench_html(payload: dict[str, Any]) -> str:
         renderQueueTable();
       }
 
+      function toggleWorkbenchSuppressTrace(checked) {
+        state.filters.suppressTrace = Boolean(checked);
+        var chk = document.getElementById("filter-suppress-trace");
+        if (chk) chk.checked = state.filters.suppressTrace;
+        renderQueueTable();
+      }
+
       function resetAllFilters() {
         state.filters.resource = "";
         state.filters.analysisType = "";
@@ -3563,6 +3602,9 @@ def render_workbench_html(payload: dict[str, Any]) -> str:
         state.filters.flagType = "";
         state.filters.qcStatus = "";
         state.filters.minRsd = 0;
+        state.filters.suppressTrace = true;
+        var supChk = document.getElementById("filter-suppress-trace");
+        if (supChk) supChk.checked = true;
         state.filters.analystOfRecord = "";
         state.filters.assignedReviewer = "";
         state.filters.assignedAnalyst = "";
@@ -3592,6 +3634,7 @@ def render_workbench_html(payload: dict[str, Any]) -> str:
         window.setMinRsdFilter = setMinRsdFilter;
         window.setQuickFlagFilter = setQuickFlagFilter;
         window.setQueueSortBy = setQueueSortBy;
+        window.toggleWorkbenchSuppressTrace = toggleWorkbenchSuppressTrace;
         window.resetAllFilters = resetAllFilters;
         window.computeCanonicalMethodSignature = computeCanonicalMethodSignature;
       }
