@@ -730,6 +730,10 @@ SHARED_SLICE_AND_BUG_MODALS_HTML = """
               <span>Unscored / Prov.</span>
             </label>
           </div>
+          <label class="flex items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-red-500/35 cursor-pointer">
+            <input id="slice-exclude-high-rsd" type="checkbox" class="rounded" />
+            <span>Exclude High RSD (<code>&gt; 20%</code>) replicate groups <span class="text-[var(--muted-foreground)]">(retains <code>n=1</code> singletons &amp; trace &lt;100 ppm)</span></span>
+          </label>
         </div>
 
         <div class="space-y-1.5">
@@ -1358,7 +1362,7 @@ SHARED_SLICE_AND_BUG_MODALS_JS = """
         return dateInRange(colDate) || dateInRange(runDate) || dateInRange(prepDateRaw);
       };
 
-      const filteredRows = (baseBundle.rows || []).filter(r => {
+      let filteredRows = (baseBundle.rows || []).filter(r => {
         if (resColIdx > 0 && !matchingResIdx.has(r[resColIdx])) return false;
         if (qcColIdx > 0 && !matchingQcIdx.has(r[qcColIdx])) return false;
         if (psFilterSet.size > 0 && psColIdx > 0 && !matchingPsIdx.has(r[psColIdx])) return false;
@@ -1368,6 +1372,87 @@ SHARED_SLICE_AND_BUG_MODALS_JS = """
         if (!rowMatchesDate(r)) return false;
         return true;
       });
+
+      if (ef.exclude_high_rsd) {
+        const suppressTraceSlice = ef.suppress_trace !== false;
+        const atColIdx = strCols.indexOf("analysis_type") + 1;
+        const expColIdx = strCols.indexOf("experiment") + 1;
+        const pmColIdx = strCols.indexOf("prep_method") + 1;
+        const ptColIdx = strCols.indexOf("pt_method") + 1;
+        const ehColIdx = strCols.indexOf("eh_method") + 1;
+        const stColIdx = strCols.indexOf("strain") + 1;
+        const valColIdx = strCols.length + 2;
+        const timeHColIdx = strCols.length + 4;
+        const grpValsMap = {};
+        const grpMetaMap = {};
+        const rowGrpKeys = filteredRows.map(r => {
+          const resV = resColIdx > 0 ? String((origDicts.resource_name || [])[r[resColIdx]] || "") : "";
+          const psV = psColIdx > 0 ? String((origDicts.prepared_sample || [])[r[psColIdx]] || "") : "";
+          const atV = atColIdx > 0 ? String((origDicts.analysis_type || [])[r[atColIdx]] || "") : "";
+          const paV = paramColIdx > 0 ? String((origDicts.parameter || [])[r[paramColIdx]] || "") : "";
+          const uV = unitColIdx > 0 ? String((origDicts.unit || [])[r[unitColIdx]] || "") : "";
+          const exV = expColIdx > 0 ? String((origDicts.experiment || [])[r[expColIdx]] || "") : "";
+          const pmV = pmColIdx > 0 ? String((origDicts.prep_method || [])[r[pmColIdx]] || "") : "";
+          const ptV = ptColIdx > 0 ? String((origDicts.pt_method || [])[r[ptColIdx]] || "") : "";
+          const ehV = ehColIdx > 0 ? String((origDicts.eh_method || [])[r[ehColIdx]] || "") : "";
+          const stV = stColIdx > 0 ? String((origDicts.strain || [])[r[stColIdx]] || "") : "";
+          const thV = r.length > timeHColIdx ? r[timeHColIdx] : null;
+          const rowObj = {
+            resource_name: resV,
+            prepared_sample: psV,
+            analysis_type: atV,
+            parameter: paV,
+            unit: uV,
+            experiment: exV,
+            prep_method: pmV,
+            pt_method: ptV,
+            eh_method: ehV,
+            strain: stV,
+            time_h: thV
+          };
+          const gKey = typeof window.normalizeReplicateGroupKey === "function"
+            ? window.normalizeReplicateGroupKey(rowObj, resV)
+            : `${resV}::${psV}::${atV}::${paV}::${ptV}|${ehV}|${stV}|${pmV}|${thV ?? ""}::${exV}`;
+          const rawVal = r.length > valColIdx ? r[valColIdx] : null;
+          const numVal = (rawVal === null || rawVal === undefined || rawVal === "") ? NaN : Number(rawVal);
+          if (!Number.isNaN(numVal)) {
+            if (!grpValsMap[gKey]) grpValsMap[gKey] = [];
+            grpValsMap[gKey].push(numVal);
+            if (!grpMetaMap[gKey]) grpMetaMap[gKey] = { atype: atV, param: paV, unit: uV };
+          }
+          return gKey;
+        });
+        const highRsdKeySet = new Set();
+        Object.keys(grpValsMap).forEach(gKey => {
+          const vals = grpValsMap[gKey];
+          if (vals.length < 2) return;
+          const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+          if (Math.abs(mean) <= 1e-12) return;
+          const sd = Math.sqrt(vals.reduce((a, v) => a + Math.pow(v - mean, 2), 0) / (vals.length - 1));
+          const rsd = Math.abs(sd / mean) * 100.0;
+          if (rsd <= 20.0) return;
+          if (suppressTraceSlice) {
+            const meta = grpMetaMap[gKey] || {};
+            const atL = String(meta.atype || "").trim().toLowerCase();
+            const uL = String(meta.unit || "").trim().toLowerCase();
+            const pL = String(meta.param || "").trim().toLowerCase();
+            const absM = Math.abs(mean);
+            const isPctUnit = uL.includes("%") || uL === "pc" || uL === "pct";
+            const isPpmUnit = uL === "ppm" || uL === "mg/kg" || uL === "ug/g" || uL === "µg/g";
+            if (atL.includes("icp") || atL.includes("xrf") || isPpmUnit) {
+              if (isPctUnit ? absM < 0.5 : absM < 100.0) return;
+            } else if (atL.includes("compositional")) {
+              if (absM < 0.5) return;
+            } else if (atL.includes("fermentation")) {
+              if ((pL.includes("conc") || pL.includes("titer") || pL.includes("sugar") || pL.includes("od600")) ? absM < 0.5 : (pL.includes("yield") && absM < 1.0)) return;
+            } else if (absM < 0.25) {
+              return;
+            }
+          }
+          highRsdKeySet.add(gKey);
+        });
+        filteredRows = filteredRows.filter((_, idx) => !highRsdKeySet.has(rowGrpKeys[idx]));
+      }
 
       const newDicts = {};
       const colIndexMaps = [];
@@ -1761,6 +1846,11 @@ SHARED_SLICE_AND_BUG_MODALS_JS = """
             domain = state.domain;
           }
         }
+        const exRsdChk = document.getElementById("slice-exclude-high-rsd");
+        const excludeHighRsd = Boolean(exRsdChk ? exRsdChk.checked : window.__BIOCIRV_ACTIVE_HIDE_HIGH_RSD__);
+        const suppressTraceVal = window.__BIOCIRV_ACTIVE_SUPPRESS_TRACE__ !== undefined
+          ? Boolean(window.__BIOCIRV_ACTIVE_SUPPRESS_TRACE__)
+          : true;
         return {
           prepared_samples: ps,
           field_samples: fs,
@@ -1769,7 +1859,9 @@ SHARED_SLICE_AND_BUG_MODALS_JS = """
           domain: domain,
           date_type: dateTypeVal,
           from_date: fromDateVal,
-          to_date: toDateVal
+          to_date: toDateVal,
+          exclude_high_rsd: excludeHighRsd,
+          suppress_trace: suppressTraceVal
         };
       }
 
@@ -1920,9 +2012,11 @@ SHARED_SLICE_AND_BUG_MODALS_JS = """
         const dtModal = document.getElementById("slice-date-type");
         const fromModal = document.getElementById("slice-from-date");
         const toModal = document.getElementById("slice-to-date");
+        const exRsdModal = document.getElementById("slice-exclude-high-rsd");
         if (dtModal && pageDates.date_type) dtModal.value = pageDates.date_type;
         if (fromModal) fromModal.value = pageDates.from_date || "";
         if (toModal) toModal.value = pageDates.to_date || "";
+        if (exRsdModal) exRsdModal.checked = Boolean(window.__BIOCIRV_ACTIVE_HIDE_HIGH_RSD__);
         syncHiddenResourceSelect();
         renderSliceModalResourceCheckboxes();
         updateSlicePreviewCount();
@@ -2000,7 +2094,7 @@ SHARED_SLICE_AND_BUG_MODALS_JS = """
       }
 
       [
-        "slice-qc-pass", "slice-qc-fail", "slice-qc-unscored",
+        "slice-qc-pass", "slice-qc-fail", "slice-qc-unscored", "slice-exclude-high-rsd",
         "slice-apply-active-filters", "slice-page-char", "slice-page-explorer", "slice-page-qc"
       ].forEach(id => {
         const el = document.getElementById(id);
@@ -2561,8 +2655,9 @@ SHARED_SLICE_AND_BUG_MODALS_JS = """
         ) {
           return normalizeReplicateGroupKey(obj.replicate_group_key);
         }
+        const resFallback = typeof preparedSample === "string" ? preparedSample : "";
         return [
-          String(obj.resource_name || obj.resource || "").trim().toLowerCase(),
+          String(obj.resource_name || obj.resource || resFallback || "").trim().toLowerCase(),
           String(obj.prepared_sample || obj.prepared_sample_name || "").trim().toLowerCase(),
           canonicalDomainSlug(obj.analysis_type || obj.domain || ""),
           String(obj.parameter_name || obj.parameter || "").trim().toLowerCase(),
@@ -5773,6 +5868,17 @@ def build_analysis_dashboard_html(
             </select>
           </div>
 
+          <label class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-semibold border border-red-500/40 bg-[var(--background)] cursor-pointer select-none" title="Hide replicate groups with within-group RSD > 20% (retains n=1 singletons and trace-suppressed groups)">
+            <input id="chk-p1-hide-high-rsd" type="checkbox" class="rounded" />
+            <span>Hide RSD &gt; 20%</span>
+            <span id="p1-high-rsd-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-red-500/10 text-red-500 border border-red-500/30">0 flagged</span>
+          </label>
+
+          <label class="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-xs font-medium border border-[var(--border)] bg-[var(--background)] cursor-pointer select-none" title="Suppress high-RSD and outlier flags on low-abundance elemental data (&lt;100 ppm ICP/XRF) and trace sugars">
+            <input id="chk-p1-suppress-trace" type="checkbox" checked class="rounded" />
+            <span>Suppress trace (&lt;100 ppm)</span>
+          </label>
+
           <button id="btn-reset-filters" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90">
             Reset
           </button>
@@ -5913,6 +6019,9 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
     const initialTabParam = validTabs.includes(rawTabParam) ? rawTabParam : (rawTabParam === "pretreatment" || rawTabParam === "fermentation" ? "conversion" : "overview");
     const rawQcParam = (urlParams.get("qc") || "pass").toLowerCase();
     const initialQcParam = ["all", "pass", "fail"].includes(rawQcParam) ? rawQcParam : "pass";
+    const initialHideHighRsd = urlParams.get("hide_rsd20") === "1" || urlParams.get("hide_rsd20") === "true";
+    const rawSuppressTraceParam = urlParams.get("suppress_trace");
+    const initialSuppressTrace = !(rawSuppressTraceParam === "0" || rawSuppressTraceParam === "false");
 
     const state = {
       resource: matchedInitialRes,
@@ -5924,7 +6033,8 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
       from_date: BUNDLE.slice_from_date || (BUNDLE.slice_filters && BUNDLE.slice_filters.from_date) || "",
       to_date: BUNDLE.slice_to_date || (BUNDLE.slice_filters && BUNDLE.slice_filters.to_date) || "",
       repMode: "replicates",
-      suppressTraceFlags: true,
+      hideHighRsd: initialHideHighRsd,
+      suppressTraceFlags: initialSuppressTrace,
       blindMode: false,
       showAiPanel: true,
       overviewLineageExpanded: null,
@@ -6142,6 +6252,62 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
       }
     };
 
+    let PAGE1_RSD_LOOKUP = { byRecordId: {}, byGroupKey: {}, activeHighRsdGroupCount: 0, suppressedTraceCount: 0 };
+
+    function isPage1TraceBelowCutoff(analysisType, param, unit, meanVal) {
+      if (meanVal === null || meanVal === undefined || isNaN(meanVal)) return true;
+      const absM = Math.abs(Number(meanVal));
+      const atL = String(analysisType || "").trim().toLowerCase();
+      const uL = String(unit || "").trim().toLowerCase();
+      const pL = String(param || "").trim().toLowerCase();
+      const isPctUnit = uL.includes("%") || uL === "pc" || uL === "pct";
+      const isPpmUnit = uL === "ppm" || uL === "mg/kg" || uL === "ug/g" || uL === "µg/g";
+      if (atL.includes("icp") || atL.includes("xrf") || isPpmUnit) {
+        return isPctUnit ? absM < 0.5 : absM < 100.0;
+      }
+      if (atL.includes("compositional")) return absM < 0.5;
+      if (atL.includes("fermentation")) {
+        if (pL.includes("conc") || pL.includes("titer") || pL.includes("sugar") || pL.includes("od600")) return absM < 0.5;
+        if (pL.includes("yield")) return absM < 1.0;
+        return false;
+      }
+      return absM < 0.25;
+    }
+
+    function computePage1HighRsdLookup(records, suppressTrace) {
+      const groups = {};
+      (records || []).forEach(r => {
+        if (typeof r.value !== "number" || isNaN(r.value)) return;
+        const gKey = window.normalizeReplicateGroupKey
+          ? window.normalizeReplicateGroupKey(r, r.resource_name || state.resource)
+          : `${r.resource_name || state.resource}::${r.prepared_sample}::${r.analysis_type}::${r.parameter}::${r.experiment}`;
+        if (!groups[gKey]) groups[gKey] = [];
+        groups[gKey].push(r);
+      });
+      const byRecordId = {};
+      const byGroupKey = {};
+      let activeHighRsdGroupCount = 0;
+      let suppressedTraceCount = 0;
+      Object.keys(groups).forEach(gKey => {
+        const gRows = groups[gKey];
+        const st = calcStats(gRows.map(x => x.value));
+        if (st.n < 2 || st.mean === null || Math.abs(st.mean) <= 1e-12) return;
+        const rsd = Math.abs(st.sd / st.mean) * 100.0;
+        const first = gRows[0];
+        const belowCutoff = isPage1TraceBelowCutoff(first.analysis_type, first.parameter, first.unit, st.mean);
+        const rawHighRsd = rsd > 20.0;
+        const activeHighRsd = rawHighRsd && (!suppressTrace || !belowCutoff);
+        if (rawHighRsd && belowCutoff) suppressedTraceCount += 1;
+        if (activeHighRsd) activeHighRsdGroupCount += 1;
+        const info = { groupKey: gKey, n: st.n, mean: st.mean, sd: st.sd, rsd, belowCutoff, rawHighRsd, activeHighRsd };
+        byGroupKey[gKey] = info;
+        gRows.forEach(r => {
+          byRecordId[String(r.record_id)] = info;
+        });
+      });
+      return { byRecordId, byGroupKey, activeHighRsdGroupCount, suppressedTraceCount };
+    }
+
     function buildAuditChipHtml(rec, groupRecs, labelText, extraClasses) {
       const siblings = (groupRecs || [rec]).map(x => ({
         id: String(x.record_id),
@@ -6165,13 +6331,31 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
         replicates: siblings,
         group_record_ids: siblings.map(s => s.id)
       }));
-      const cls = extraClasses || "px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] font-mono text-xs cursor-pointer transition";
-      return `<button type="button" onclick="window.auditPage1PointOrGroup('${payload}')" title="Click to flag/audit Record ${rec.record_id} or its entire replicate group (n=${siblings.length})" class="${cls}">${labelText}</button>`;
+      const rsdInfo = (!state.blindMode && rec && rec.record_id) ? PAGE1_RSD_LOOKUP.byRecordId[String(rec.record_id)] : null;
+      const isHighRsd = Boolean(rsdInfo && rsdInfo.activeHighRsd);
+      const cls = isHighRsd
+        ? "px-1.5 py-0.5 rounded bg-red-500/10 border border-red-500/70 text-red-600 dark:text-red-300 hover:border-red-500 font-mono text-xs cursor-pointer transition font-semibold"
+        : (extraClasses || "px-1.5 py-0.5 rounded bg-[var(--card)] border border-[var(--border)] hover:border-[var(--primary)] font-mono text-xs cursor-pointer transition");
+      const rsdTitleSuffix = isHighRsd ? ` · ⚑ High RSD ${rsdInfo.rsd.toFixed(1)}% (>20%)` : "";
+      const displayLabel = isHighRsd ? `⚑ ${labelText}` : labelText;
+      return `<button type="button" onclick="window.auditPage1PointOrGroup('${payload}')" title="Click to flag/audit Record ${rec.record_id} or its entire replicate group (n=${siblings.length})${rsdTitleSuffix}" class="${cls}">${displayLabel}</button>`;
     }
 
     function buildAuditGroupBtnHtml(groupRecs, paramName, unitLabel) {
       if (!groupRecs || !groupRecs.length) return "";
       const first = groupRecs[0];
+      let maxHighRsd = null;
+      if (!state.blindMode) {
+        groupRecs.forEach(r => {
+          const info = PAGE1_RSD_LOOKUP.byRecordId[String(r.record_id)];
+          if (info && info.activeHighRsd && (maxHighRsd === null || info.rsd > maxHighRsd)) {
+            maxHighRsd = info.rsd;
+          }
+        });
+      }
+      const rsdWarnBadge = maxHighRsd !== null
+        ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-red-500/15 text-red-500 border border-red-500/45" title="Contains replicate group with within-group RSD ${maxHighRsd.toFixed(1)}% (> 20%)">⚑ RSD ${maxHighRsd.toFixed(1)}%</span>`
+        : "";
       const siblings = groupRecs.map(x => ({
         id: String(x.record_id),
         rep: x.replicate,
@@ -6198,8 +6382,10 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
       }));
       const matchedOutlierGroup = findOutlierGroupForRecords(groupRecs, resolvedParam);
       const flagBadgesHtml = matchedOutlierGroup ? renderGroupFlagBadges(matchedOutlierGroup) : "";
+      const effectiveRsdBadge = (rsdWarnBadge && !flagBadgesHtml.includes("RSD")) ? rsdWarnBadge : "";
+      const combinedBadges = [effectiveRsdBadge, flagBadgesHtml].filter(Boolean).join(" ");
       const btnHtml = `<button type="button" onclick="window.auditPage1PointOrGroup('${payload}')" title="Flag/audit this replicate group (n=${siblings.length}) or a single point" class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] border border-[var(--border)] hover:border-[var(--primary)] transition">⚑ Audit (n=${siblings.length})</button>`;
-      return flagBadgesHtml ? `<span class="inline-flex flex-wrap items-center gap-1">${flagBadgesHtml} ${btnHtml}</span>` : btnHtml;
+      return combinedBadges ? `<span class="inline-flex flex-wrap items-center gap-1">${combinedBadges} ${btnHtml}</span>` : btnHtml;
     }
 
     function formatMdInline(text) {
@@ -6315,12 +6501,24 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
 
     function getFilteredRecords() {
       const resRecs = getResourceRecords();
-      return resRecs.filter(r => {
+      const baseFiltered = resRecs.filter(r => {
         if (state.prepared_sample !== "all" && r.prepared_sample !== state.prepared_sample) return false;
         if (state.field_sample !== "all" && r.field_sample !== state.field_sample) return false;
         if (state.qc_status !== "all" && r.qc_status !== state.qc_status) return false;
         if (!recordMatchesDateFilter(r, state.date_type, state.from_date, state.to_date)) return false;
         return true;
+      });
+      PAGE1_RSD_LOOKUP = computePage1HighRsdLookup(baseFiltered, state.suppressTraceFlags !== false);
+      const badgeEl = document.getElementById("p1-high-rsd-badge");
+      if (badgeEl) {
+        badgeEl.textContent = `${PAGE1_RSD_LOOKUP.activeHighRsdGroupCount} flagged`;
+      }
+      window.__BIOCIRV_ACTIVE_HIDE_HIGH_RSD__ = Boolean(state.hideHighRsd);
+      window.__BIOCIRV_ACTIVE_SUPPRESS_TRACE__ = state.suppressTraceFlags !== false;
+      if (!state.hideHighRsd) return baseFiltered;
+      return baseFiltered.filter(r => {
+        const info = PAGE1_RSD_LOOKUP.byRecordId[String(r.record_id)];
+        return !(info && info.activeHighRsd);
       });
     }
 
@@ -6578,8 +6776,11 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
         ? `Best PT: ${d.best_glu_pt_method}${d.titer_3hp_g_l ? ' · 3-HP: ' + d.titer_3hp_g_l + ' g/L' : ''}`
         : (d.syngas_h2_ppm ? `H2: ${fmtNum(d.syngas_h2_ppm, 0)} ppm` : "Aim 2 Conversion");
 
+      const highRsdSub = state.hideHighRsd
+        ? ` · RSD > 20% hidden (${PAGE1_RSD_LOOKUP.activeHighRsdGroupCount} grp)`
+        : (PAGE1_RSD_LOOKUP.activeHighRsdGroupCount > 0 ? ` · ${PAGE1_RSD_LOOKUP.activeHighRsdGroupCount} High-RSD (>20%) grp` : "");
       const kpis = [
-        { label: "Filtered Observations", value: `${filtered.length.toLocaleString()}`, sub: `${passRate}% QC Pass (${passCount}P · ${failCount}F)` },
+        { label: "Filtered Observations", value: `${filtered.length.toLocaleString()}`, sub: `${passRate}% QC Pass (${passCount}P · ${failCount}F)${highRsdSub}` },
         { label: "Sample Lineage & Geography", value: `${activeFs} Field → ${activePs} Prep`, sub: `GEOID: ${geoStr}` },
         { label: "Biochemical & Ash Signature", value: polyStr, sub: ashStr },
         { label: "Peak Conversion Performance", value: convMain, sub: convSub }
@@ -7776,7 +7977,11 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
         u.searchParams.set("resource", state.resource);
         u.searchParams.set("tab", state.tab);
         u.searchParams.set("qc", state.qc_status);
-        const stateSnapshot = { resource: state.resource, tab: state.tab, qc: state.qc_status };
+        if (state.hideHighRsd) u.searchParams.set("hide_rsd20", "1");
+        else u.searchParams.delete("hide_rsd20");
+        if (state.suppressTraceFlags === false) u.searchParams.set("suppress_trace", "0");
+        else u.searchParams.delete("suppress_trace");
+        const stateSnapshot = { resource: state.resource, tab: state.tab, qc: state.qc_status, hideHighRsd: state.hideHighRsd };
         const nextUrl = u.toString();
         if (opts && opts.push === true && u.search !== window.location.search) {
           window.history.pushState(stateSnapshot, "", nextUrl);
@@ -7913,6 +8118,14 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
       });
     });
 
+    const chkP1HideHighRsdEl = document.getElementById("chk-p1-hide-high-rsd");
+    if (chkP1HideHighRsdEl) {
+      chkP1HideHighRsdEl.checked = Boolean(state.hideHighRsd);
+      chkP1HideHighRsdEl.addEventListener("change", e => {
+        state.hideHighRsd = Boolean(e.target.checked);
+        render();
+      });
+    }
     const chkP1SuppressEl = document.getElementById("chk-p1-suppress-trace");
     if (chkP1SuppressEl) {
       chkP1SuppressEl.checked = state.suppressTraceFlags !== false;
@@ -7941,10 +8154,14 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
       state.field_sample = "all";
       state.qc_status = "pass";
       state.repMode = "replicates";
+      state.hideHighRsd = false;
+      state.suppressTraceFlags = true;
       state.date_type = "any";
       state.from_date = "";
       state.to_date = "";
       if (fltRepModeEl) fltRepModeEl.value = "replicates";
+      if (chkP1HideHighRsdEl) chkP1HideHighRsdEl.checked = false;
+      if (chkP1SuppressEl) chkP1SuppressEl.checked = true;
       if (fltDateTypeEl) fltDateTypeEl.value = "any";
       if (fltFromDateEl) fltFromDateEl.value = "";
       if (fltToDateEl) fltToDateEl.value = "";
@@ -8117,6 +8334,7 @@ def build_qc_outlier_dashboard_html(
             <label for="flt-sidebar-flag-type" class="block text-[11px] font-semibold text-[var(--muted-foreground)]">Flag Type:</label>
             <select id="flt-sidebar-flag-type" class="w-full rounded-lg px-2.5 py-1.5 text-xs font-semibold border border-[var(--border)] bg-[var(--background)]">
               <option value="all_groups">All Replicate Groups</option>
+              <option value="rsd_le_20">RSD &le; 20% Only (Hide High RSD)</option>
               <option value="flagged" selected>Active Flagged Only</option>
               <option value="dixon">Dixon's Q Outlier</option>
               <option value="rsd20">High RSD &gt; 20%</option>
@@ -8675,6 +8893,9 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
     }
 
     function isGroupMatchingFilter(g, mode, suppress) {
+      if (mode === "rsd_le_20") {
+        return (suppress && g.below_cutoff) || !g.raw_rsd20;
+      }
       if (suppress && g.below_cutoff) return false;
       if (mode === "identical") return Boolean(g.has_identical_replicates || g.identical_replicates);
       const isPrimary = suppress ? g.active_flagged : g.raw_flagged;
