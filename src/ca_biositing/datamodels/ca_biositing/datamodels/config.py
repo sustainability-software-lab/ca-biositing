@@ -1,8 +1,9 @@
 from pathlib import Path
 import os
 from urllib.parse import quote_plus
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy.engine import URL
+from sqlalchemy.engine import URL, make_url
 from typing import Optional
 
 # Determine the project root (directory containing "pixi.toml") to locate the shared .env file.
@@ -15,6 +16,11 @@ while not (_project_root / "pixi.toml").exists():
 _env_path = _project_root / "resources" / "docker" / ".env"
 
 
+def _in_docker() -> bool:
+    """Return True when running inside a Docker container."""
+    return os.path.exists("/.dockerenv")
+
+
 class Settings(BaseSettings):
     """
     Application settings and configuration for the datamodels package.
@@ -25,7 +31,9 @@ class Settings(BaseSettings):
     POSTGRES_USER: str = "postgres"
     POSTGRES_PASSWORD: str = "postgres"
     POSTGRES_DB: str = "biositing"
-    POSTGRES_HOST: str = "db"
+    POSTGRES_HOST: str = Field(
+        default_factory=lambda: "db" if _in_docker() else "localhost"
+    )
     POSTGRES_PORT: int = 5432
     DATABASE_URL: Optional[str] = None
     # Cloud Run / Cloud SQL Auth Proxy (Unix socket mode)
@@ -45,11 +53,17 @@ class Settings(BaseSettings):
         """Constructs the database URL from components if not explicitly set.
 
         Priority:
-        1. Explicit DATABASE_URL (local dev, Alembic, Docker Compose)
+        1. Explicit DATABASE_URL (local dev, Alembic, Docker Compose). Outside
+           Docker, the Compose service host "db" is rewritten to "localhost".
         2. INSTANCE_CONNECTION_NAME → Unix socket (Cloud Run via Cloud SQL Auth Proxy)
-        3. TCP fallback using POSTGRES_HOST/POSTGRES_PORT
+        3. TCP fallback using POSTGRES_HOST/POSTGRES_PORT (POSTGRES_HOST
+           defaults to "db" in Docker and "localhost" otherwise)
         """
         if self.DATABASE_URL:
+            url = make_url(self.DATABASE_URL)
+            if url.host == "db" and not _in_docker():
+                # resources/docker/.env bakes in the Compose service name "db".
+                return url.set(host="localhost").render_as_string(hide_password=False)
             return self.DATABASE_URL
         if self.INSTANCE_CONNECTION_NAME:
             user = self.DB_USER or self.POSTGRES_USER
