@@ -1,7 +1,7 @@
 """Move auth tables into a dedicated auth schema (#580)
 
-Revision ID: 0029
-Revises: 0028
+Revision ID: 0032
+Revises: 0031
 Create Date: 2026-11-25
 
 biocirv_readonly gets no USAGE on the auth schema and no default privileges
@@ -15,8 +15,8 @@ from typing import Sequence, Union
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0029"
-down_revision: Union[str, Sequence[str], None] = "0028"
+revision: str = "0032"
+down_revision: Union[str, Sequence[str], None] = "0031"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

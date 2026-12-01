@@ -1,16 +1,16 @@
-# Runbook: Move Auth Tables to the `auth` Schema (Migration 0029)
+# Runbook: Move Auth Tables to the `auth` Schema (Migration 0032)
 
 Step-by-step procedure for upgrading an existing database that already holds
 `api_user` and `api_key` rows (staging, production, or a long-lived local DB)
-from revision `0028` to `0029`. See #580 and PR #582.
+from revision `0031` to `0032`. See #580 and PR #582.
 
-Migration `0029` runs `ALTER TABLE ... SET SCHEMA auth` on both tables. This is
+Migration `0032` runs `ALTER TABLE ... SET SCHEMA auth` on both tables. This is
 a catalog-only change: rows, primary keys, the `api_key -> api_user` foreign
 key, indexes, and the `id` sequences move with the tables, so user ids, API
 keys, and password hashes are unchanged. Nobody needs a new key or password.
 
 **Plan for a short maintenance window.** Between the moment the new webservice
-image is live and the moment `0029` has run, login (`/v1/auth/token`), API-key
+image is live and the moment `0032` has run, login (`/v1/auth/token`), API-key
 requests, and admin user/key endpoints fail with HTTP 500 because the old schema
 and the new code disagree. Public endpoints are unaffected. With the normal
 deploy pipeline this window is a few minutes.
@@ -30,7 +30,7 @@ order:
 
 After step 1 the new code queries `auth.api_user`; until step 2 finishes the
 tables are still in `public`. The reverse also holds: old code cannot read the
-tables once `0029` has run. Neither order is safe without a window.
+tables once `0032` has run. Neither order is safe without a window.
 
 ---
 
@@ -83,13 +83,14 @@ Continue only if:
 
 | Column               | Expected                      |
 | -------------------- | ----------------------------- |
-| `alembic_head`       | `0028`                        |
+| `alembic_head`       | `0031`                        |
 | `api_user_owner`     | `biocirv_user`                |
 | `auth_schema_exists` | `f`                           |
 | `users`, `keys`      | non-zero; note them for later |
 
-If `alembic_head` is older than `0028`, that's fine: `upgrade head` applies
-`0028` and `0029` in order. If `auth_schema_exists` is `t`, stop and inspect;
+If `alembic_head` is older than `0031`, `upgrade head` also applies the
+intervening migrations; review their effects before deploying. If
+`auth_schema_exists` is `t`, stop and inspect;
 someone has created the schema by hand.
 
 ## Step 2: Back up
@@ -99,10 +100,10 @@ fast restore path:
 
 ```bash
 gcloud sql backups create --instance="biocirv-${DEPLOY_ENV}" \
-  --description="pre-0029 auth schema move"
+  --description="pre-0032 auth schema move"
 
 pg_dump --data-only --table=public.api_user --table=public.api_key \
-  --file="auth_tables_pre_0029_${DEPLOY_ENV}.sql"
+  --file="auth_tables_pre_0032_${DEPLOY_ENV}.sql"
 ```
 
 Store the dump outside the repository and delete it after the change is
@@ -119,7 +120,7 @@ build on `main`; you can also trigger it with `workflow_dispatch`.
 Watch the "Run Database Migrations" job. Its log ends with:
 
 ```
-Running upgrade 0028 -> 0029, Move auth tables into a dedicated auth schema (#580)
+Running upgrade 0031 -> 0032, Move auth tables into a dedicated auth schema (#580)
 ```
 
 The window closes when that job succeeds.
@@ -152,7 +153,7 @@ SELECT (SELECT version_num FROM alembic_version)                    AS alembic_h
        pg_get_serial_sequence('auth.api_user', 'id')                AS user_seq;
 ```
 
-Expected: `alembic_head = 0029`; `users` and `keys` match step 1;
+Expected: `alembic_head = 0032`; `users` and `keys` match step 1;
 `public_empty = t`; `readonly_usage = f`; `user_seq = auth.api_user_id_seq`.
 
 Then run the grant check against the same database:
@@ -177,7 +178,7 @@ Announce the end of the window.
 
 ## Rollback
 
-`0029` is reversible and keeps data. Roll back the database and the webservice
+`0032` is reversible and keeps data. Roll back the database and the webservice
 image together, because each version of the code works with only one schema
 layout.
 
@@ -185,7 +186,7 @@ layout.
 
    ```bash
    DATABASE_URL="postgresql+psycopg2://biocirv_user:${PGPASSWORD}@localhost:${PGPORT}/${PGDATABASE}" \
-     pixi run alembic downgrade 0028
+     pixi run alembic downgrade 0031
    ```
 
    Both tables move back to `public` with their rows, index names are restored,
@@ -198,7 +199,7 @@ layout.
    DEPLOY_ENV=$DEPLOY_ENV IMAGE_TAG=<previous-short-sha> pixi run -e deployment cloud-update-services
    ```
 
-3. Re-run the step 1 query and confirm the counts and `alembic_head = 0028`.
+3. Re-run the step 1 query and confirm the counts and `alembic_head = 0031`.
 
 If the database is damaged, restore from the step 2 backup instead
 (`gcloud sql backups restore`), which replaces the whole instance's data.
@@ -207,7 +208,7 @@ If the database is damaged, restore from the step 2 backup instead
 
 ## Notes
 
-- **Local databases:** `pixi run migrate` applies `0029` to the Docker DB. To
+- **Local databases:** `pixi run migrate` applies `0032` to the Docker DB. To
   start fresh instead, `pixi run db-reset-local` now also wipes and recreates
   the `auth` schema (it is listed under `private_schemas` in
   `resources/config/db_reset.yaml`).
@@ -220,8 +221,11 @@ If the database is damaged, restore from the step 2 backup instead
 
 ## Verification of this runbook
 
-Tested on a throwaway `postgis/postgis:17-3.5` database migrated to `0028` and
+The original revision `0029` was tested on a throwaway `postgis/postgis:17-3.5`
+database migrated to `0028` and
 seeded with two users and one API key: the pre-flight query, `upgrade head`, the
 verification query, `check_readonly_auth_grants.py`, a new `INSERT` (which got
 the next id from the moved sequence), the FK join, `downgrade 0028`, and a
-re-upgrade all behaved as described. It has not yet been run against Cloud SQL.
+re-upgrade all behaved as described. After renumbering to `0032` following
+revisions `0029`–`0031`, the revised migration sequence and runbook still need
+verification, including against Cloud SQL.

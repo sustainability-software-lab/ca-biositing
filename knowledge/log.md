@@ -1,3 +1,6 @@
+## 2026-12-01
+* **Update**: Updated concept `architecture/datamodels-auth.md`.
+
 ## 2026-11-25
 * **Update**: Updated concept `architecture/migrations.md`.
 * **Update**: Updated concept `decisions/testing-sqlite-in-memory-fixtures.md`.

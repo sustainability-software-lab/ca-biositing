@@ -20,6 +20,7 @@ from ca_biositing.datamodels.data_portal_views.common import (
     get_icp_filter,
     get_provider_filter,
     get_qc_status_filter,
+    get_etl_load_date_filter,
     PROXIMATE_SUM_MIN,
     PROXIMATE_SUM_MAX,
     COMPOSITIONAL_SUM_MIN,
@@ -72,6 +73,7 @@ def get_composition_query(model, analysis_type):
      .where(
          and_(
              get_qc_status_filter(model.qc_pass),
+             get_etl_load_date_filter(model.created_at),
              get_provider_filter(Provider),
              get_ultimate_filter(literal(analysis_type), Parameter.name),
              get_icp_filter(literal(analysis_type), Unit.name),
@@ -106,7 +108,12 @@ fermentation_presence = select(
     cast(literal(None), Numeric).label("value"),
     cast(literal(None), String).label("unit"),
     cast(literal(None), String).label("geoid")
-).where(get_qc_status_filter(FermentationRecord.qc_pass)).distinct()
+).where(
+    and_(
+        get_qc_status_filter(FermentationRecord.qc_pass),
+        get_etl_load_date_filter(FermentationRecord.created_at),
+    )
+).distinct()
 
 gasification_presence = select(
     GasificationRecord.resource_id,
@@ -116,7 +123,12 @@ gasification_presence = select(
     cast(literal(None), Numeric).label("value"),
     cast(literal(None), String).label("unit"),
     cast(literal(None), String).label("geoid")
-).where(get_qc_status_filter(GasificationRecord.qc_pass)).distinct()
+).where(
+    and_(
+        get_qc_status_filter(GasificationRecord.qc_pass),
+        get_etl_load_date_filter(GasificationRecord.created_at),
+    )
+).distinct()
 
 comp_queries.extend([fermentation_presence, gasification_presence])
 
