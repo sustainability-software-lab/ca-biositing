@@ -9,7 +9,10 @@ from ca_biositing.datamodels.biocirv_public_views import register_sqlite_udfs
 @pytest.fixture(name="engine")
 def engine_fixture():
     """Create an in-memory SQLite engine for testing."""
-    engine = create_engine("sqlite:///:memory:")
+    engine = create_engine(
+        "sqlite:///:memory:",
+        execution_options={"schema_translate_map": {"auth": None}},  # SQLite has no schemas
+    )
     register_sqlite_udfs(engine)
     SQLModel.metadata.create_all(engine)
     return engine
