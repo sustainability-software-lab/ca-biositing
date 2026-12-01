@@ -121,10 +121,13 @@ lsof -i :4200  # Prefect UI port
 
 ### Issue: Database connection refused
 
-**Check:** `DATABASE_URL` uses correct host (`db`, not `localhost` in
-containers)
+**Check:** Outside Docker, `ca_biositing.datamodels.config` rewrites the Compose
+service host `db` in `DATABASE_URL` to `localhost` automatically (and defaults
+`POSTGRES_HOST` to `localhost`). Inside containers, the host stays `db`.
 
-**Solution:** Update `resources/docker/.env` to use `POSTGRES_HOST=db`
+**Solution:** Confirm the Compose `db` service is running and its port is
+published (`POSTGRES_PORT`). Keep `POSTGRES_HOST=db` in `resources/docker/.env`;
+no edit is needed for local runs.
 
 ### Issue: "Module not found" errors in containers
 

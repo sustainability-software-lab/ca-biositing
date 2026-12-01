@@ -193,7 +193,8 @@ cp .env.example .env
 
 **Database Connection:**
 
-- `POSTGRES_HOST`: Database host (use `db` for Docker)
+- `POSTGRES_HOST`: Database host (use `db` for Docker; the datamodels config
+  resolves it to `localhost` automatically outside Docker)
 - `POSTGRES_USER`: Database username
 - `POSTGRES_DB`: Application database name
 - `POSTGRES_PASSWORD`: Database password
