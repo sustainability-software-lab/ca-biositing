@@ -58,6 +58,13 @@ def test_database_url_db_host_rewritten_outside_docker(in_docker, monkeypatch):
     assert _settings().database_url == "postgresql+psycopg2://u:p@localhost:5432/x"
 
 
+def test_database_url_db_rewrite_uses_host_mapped_port(in_docker, monkeypatch):
+    in_docker(False)
+    monkeypatch.setenv("POSTGRES_PORT", "5434")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:p@db:5432/x")
+    assert _settings().database_url == "postgresql://u:p@localhost:5434/x"
+
+
 def test_database_url_db_host_kept_inside_docker(in_docker, monkeypatch):
     in_docker(True)
     url = "postgresql+psycopg2://u:p@db:5432/x"

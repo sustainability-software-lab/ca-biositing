@@ -54,7 +54,7 @@ class Settings(BaseSettings):
 
         Priority:
         1. Explicit DATABASE_URL (local dev, Alembic, Docker Compose). Outside
-           Docker, the Compose service host "db" is rewritten to "localhost".
+           Docker, the Compose host "db" becomes "localhost:POSTGRES_PORT".
         2. INSTANCE_CONNECTION_NAME → Unix socket (Cloud Run via Cloud SQL Auth Proxy)
         3. TCP fallback using POSTGRES_HOST/POSTGRES_PORT (POSTGRES_HOST
            defaults to "db" in Docker and "localhost" otherwise)
@@ -62,8 +62,11 @@ class Settings(BaseSettings):
         if self.DATABASE_URL:
             url = make_url(self.DATABASE_URL)
             if url.host == "db" and not _in_docker():
-                # resources/docker/.env bakes in the Compose service name "db".
-                return url.set(host="localhost").render_as_string(hide_password=False)
+                # resources/docker/.env bakes in the Compose service name "db"
+                # and its container port; locally Postgres is published on
+                # POSTGRES_PORT.
+                url = url.set(host="localhost", port=self.POSTGRES_PORT)
+                return url.render_as_string(hide_password=False)
             return self.DATABASE_URL
         if self.INSTANCE_CONNECTION_NAME:
             user = self.DB_USER or self.POSTGRES_USER
