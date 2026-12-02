@@ -17,6 +17,7 @@ The project uses a **dual-definition system** for materialized views:
 
 1. **Python View Modules**
    (`src/ca_biositing/datamodels/data_portal_views/mv_*.py`)
+
    - Pure SQLAlchemy `select()` expressions
    - Used for **development, testing, and documentation**
    - NOT used during migration/deployment

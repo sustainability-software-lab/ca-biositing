@@ -12,6 +12,7 @@ and loads it into the PostgreSQL database.
 
 - **Structure:** The core logic is organized into three main packages within
   `src/ca_biositing/pipeline/ca_biositing/pipeline/etl/`:
+
   - `extract`: Functions to pull raw data from sources (e.g., Google Sheets).
   - `transform`: Functions to clean, process, and structure the raw data.
   - `load`: Functions to insert the transformed data into the database using
