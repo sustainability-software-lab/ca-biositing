@@ -1,13 +1,12 @@
 ---
 type: Architecture
 title: "common.py: the single gatekeeper for view data-quality filters"
-description: "Lists every filter dimension, its constant, and its helper in data_portal_views/common.py, with the current exclusion values and the places that call them."
+description: "Lists every filter dimension, constant, and helper in data_portal_views/common.py, including EXCLUDED_EXPERIMENTS (icp27kh), global replicate RSD > 20% with ICP/XRF 100 ppm floor, linked-parameter cascades, and lignin+ coalescing."
 tags: [views, data-quality, filters, qc, common.py, pipeline, datamodels, fact]
-generated: { by: "claude-code:claude-haiku-5-5", at: "2026-10-16T22:27:26Z" }
+generated: { by: agent/cli, at: "2026-12-02T17:16:40Z" }
 status: stable
-code_refs: ["src/ca_biositing/datamodels/ca_biositing/datamodels/data_portal_views/common.py", "src/ca_biositing/datamodels/tests/test_view_filters.py", "scripts/filter_funnel_snapshot.py"]
-sources: ["commit 85373ad", "commit d4f6b33", "commit 5ab52b8", "commit c0f0b62", "commit 4ce9559", "https://github.com/sustainability-software-lab/ca-biositing/pull/472", "https://github.com/sustainability-software-lab/ca-biositing/pull/492", "src/ca_biositing/datamodels/README.md", "https://github.com/sustainability-software-lab/ca-biositing/pull/476", "https://github.com/sustainability-software-lab/ca-biositing/pull/480", "audit/output/filter_baseline/phase0_baseline.json"]
 governance: constraint
+code_refs: [src/ca_biositing/datamodels/ca_biositing/datamodels/data_portal_views/common.py, src/ca_biositing/datamodels/tests/test_view_filters.py, scripts/filter_funnel_snapshot.py]
 ---
 
 ## Purpose

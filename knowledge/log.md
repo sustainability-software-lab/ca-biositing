@@ -1,3 +1,6 @@
+## 2026-12-02
+* **Update**: Updated concept `architecture/views-data-quality-filters.md`.
+
 ## 2026-12-01
 * **Update**: Updated concept `architecture/datamodels-auth.md`.
 
