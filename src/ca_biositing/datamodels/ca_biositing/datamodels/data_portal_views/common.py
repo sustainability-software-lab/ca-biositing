@@ -557,6 +557,12 @@ def get_replicate_rsd_stats_subquery(
     )
     unit_col = getattr(measurements_subquery.c, unit_col_name)
 
+    extra_group_cols = []
+    if analysis_type_col_name in measurements_subquery.c and analysis_type_col_name not in group_col_names:
+        extra_group_cols.append(analysis_type_col)
+    if unit_col_name in measurements_subquery.c and unit_col_name not in group_col_names:
+        extra_group_cols.append(unit_col)
+
     stmt = (
         select(
             *group_cols,
@@ -568,7 +574,7 @@ def get_replicate_rsd_stats_subquery(
                 unit_col,
             ).label("rsd_fail"),
         )
-        .group_by(*group_cols)
+        .group_by(*group_cols, *extra_group_cols)
     )
     if use_cte:
         return stmt.cte(subquery_name) if subquery_name else stmt.cte()
