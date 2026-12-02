@@ -107,16 +107,19 @@ pixi run teardown-services-volumes
 The Docker Compose configuration orchestrates four main services:
 
 1. **`db`** (PostgreSQL 13)
+
    - Hosts both application and Prefect metadata databases
    - Exposed on port 5432 (configurable via `.env`)
    - Persistent storage via Docker volume
 
 2. **`setup-db`** (One-time migration)
+
    - Runs Alembic migrations to initialize/upgrade database schema
    - Runs once when services start
    - Depends on `db` health check
 
 3. **`prefect-server`**
+
    - Prefect orchestration server
    - Web UI on port 4200
    - Stores workflow metadata in PostgreSQL

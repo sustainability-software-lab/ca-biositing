@@ -123,6 +123,7 @@ maintaining data integrity.
 - **Purpose**: Fetch data from USDA NASS QuickStats API
 - **Output**: Raw CSV with all API fields (timestamped for debugging)
 - **Key Features**:
+
   - **All-County Expansion**: Now queries all 58 California counties, driven by
     `data/static/ca_counties.csv`.
   - Multi-commodity extraction (16 mapped commodities)
@@ -134,6 +135,7 @@ maintaining data integrity.
     JSON parsing
 
   ### **Testing & Diagnostics**
+
   - Comprehensive test script (`test_usda_comprehensive.py`) now:
     - Handles empty API responses and JSON parsing errors gracefully
     - Only prints debug output for TOMATOES if an error occurs

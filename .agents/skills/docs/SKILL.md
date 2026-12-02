@@ -39,6 +39,7 @@ Optional: a topic, a section, or "all" to cover everything from this session.
 3. **Write documentation** covering these categories as relevant:
 
    ### Technical Details
+
    - What was built, changed, or fixed
    - Schema changes (SQLModel models, Alembic migrations, materialized views),
      API endpoints, and ETL flows
@@ -46,6 +47,7 @@ Optional: a topic, a section, or "all" to cover everything from this session.
      added
 
    ### Technical Architecture
+
    - System design and component relationships
    - Data flow diagrams (use Mermaid syntax)
    - Integration points: Google Sheets and external sources → Prefect ETL →
@@ -54,6 +56,7 @@ Optional: a topic, a section, or "all" to cover everything from this session.
      deployment)
 
    ### Decisions and Learnings
+
    - Record decisions, rejected alternatives, and non-obvious gotchas in project
      memory with the `okf-memory` skill, not in `docs/`. Link the concept to the
      relevant docs page when that helps.
