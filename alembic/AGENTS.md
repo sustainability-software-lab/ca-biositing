@@ -204,9 +204,11 @@ op.execute("GRANT SELECT ON data_portal.mv_biomass_search TO biocirv_readonly")
 op.execute("GRANT SELECT ON data_portal.mv_biomass_search TO biocirv_mcp_ro")
 ```
 
-Never grant anything on the `auth` schema to either read-only role.
-`biocirv_test_cleanup` gets only `SELECT, DELETE` on `auth.api_user` and
-`auth.api_key`.
+Schema-wide re-grants after recreating views (as in `0035`:
+`GRANT SELECT ON ALL TABLES IN SCHEMA data_portal TO biocirv_readonly`) must
+include `biocirv_mcp_ro` too. Never grant anything on the `auth` schema to
+either read-only role. `biocirv_test_cleanup` gets only `SELECT, DELETE` on
+`auth.api_user` and `auth.api_key`.
 
 ### View Index Requirements
 

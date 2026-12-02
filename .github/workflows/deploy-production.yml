@@ -56,6 +56,9 @@ jobs:
         run: pixi run -e deployment install-pulumi
 
       - name: Preview infrastructure changes
+        env:
+          ADMIN_EMAIL: ${{ vars.ADMIN_EMAIL }}
+          MCP_GOOGLE_OAUTH_CONFIGURED: ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED }}
         run: pixi run -e deployment cloud-plan-direct
 
   # --- Compute image tag from docker-build completion or workflow_dispatch ---

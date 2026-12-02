@@ -274,12 +274,17 @@ Roll it out to staging first, then production.
 The canonical MCP host is `mcp.calbioscape.org` in production (Cloud Run domain
 mapping) and the deterministic
 `biocirv-staging-webservice-<project_number>.us-west1.run.app` URL in staging
-(no mapping). `pulumi stack output mcp_host` shows the value in use.
+(no mapping). The `mcp_host` output of
+`DEPLOY_ENV=<env> pixi run -e deployment cloud-outputs-direct` shows the value
+in use.
 
-> **Before merging:** set the GitHub variable `ADMIN_EMAIL` for **each**
-> environment (staging and production). `pulumi_program()` raises if it is
-> empty, so both `deploy-staging.yml` and `deploy-production.yml` fail without
-> it. Leave `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 4.
+> **Before merging:** set `ADMIN_EMAIL` as a repository-level Actions variable
+> (Settings → Secrets and variables → Actions → Variables), optionally
+> overridden per environment. `pulumi_program()` raises if it is empty, so the
+> preview and deploy jobs of both `deploy-staging.yml` and
+> `deploy-production.yml` fail without it; the preview jobs have no GitHub
+> environment and need the repository-level value. Leave
+> `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 5.
 
 For each environment (staging, then production):
 
@@ -311,16 +316,23 @@ For each environment (staging, then production):
 
    `biocirv_mcp_ro` must show
    `{default_transaction_read_only=on,statement_timeout=10s}`. If `0036` failed
-   on `ALTER ROLE` (Cloud SQL requires ADMIN OPTION on the role), connect as
-   `postgres` and run:
+   on `ALTER ROLE` (Cloud SQL requires ADMIN OPTION on the role; the whole
+   migration rolls back), connect as `postgres` and either set the values
+   directly (`0036` skips settings that are already present):
 
    ```sql
    ALTER ROLE biocirv_mcp_ro SET default_transaction_read_only = on;
    ALTER ROLE biocirv_mcp_ro SET statement_timeout = '10s';
    ```
 
-   then rerun the migrate job
-   (`DEPLOY_ENV=<env> IMAGE_TAG=<tag> pixi run -e deployment cloud-migrate-ci`).
+   or let the migration set them:
+   `GRANT biocirv_mcp_ro TO biocirv_user WITH ADMIN OPTION;`. Then rerun the
+   migrate job
+   (`DEPLOY_ENV=<env> IMAGE_TAG=<tag> pixi run -e deployment cloud-migrate-ci`)
+   and re-verify with the query above or
+   `DATABASE_URL=... pixi run python scripts/check_mcp_roles.py` through the
+   proxy. This fallback has only been tested locally; validate it in staging
+   before relying on it in production.
 
 5. **MCP Google OAuth client.** Create a new OAuth client for MCP (separate from
    the portal/Prefect one), then:
@@ -333,15 +345,17 @@ For each environment (staging, then production):
    Set the GitHub variable `MCP_GOOGLE_OAUTH_CONFIGURED=true`, redeploy, and
    confirm the new revision is healthy (`GET /health` returns 200).
 
-6. **Production only: DNS.** Add the records from
-   `pulumi stack output domain_mapping_dns_records` at the `calbioscape.org` DNS
-   provider and wait for the managed certificate to become active
+6. **Production only: DNS.** Add the records from `domain_mapping_dns_records`
+   (from `DEPLOY_ENV=production pixi run -e deployment cloud-outputs-direct`) at
+   the `calbioscape.org` DNS provider and wait for the managed certificate to
+   become active
    (`gcloud beta run domain-mappings describe --domain=mcp.calbioscape.org --region=us-west1`).
 7. **Seed admin.** Run
    `DEPLOY_ENV=<env> pixi run -e deployment cloud-seed-admin` and confirm
    `SELECT username, email FROM auth.api_user WHERE username = 'admin'` shows
    `ADMIN_EMAIL`. The script skips an existing admin, so if the row predates
-   this PR set the email directly:
+   this PR set the email directly as `biocirv_user` (not the test-cleanup role,
+   which cannot update):
    `UPDATE auth.api_user SET email = '<ADMIN_EMAIL>' WHERE username = 'admin';`
 
 ---

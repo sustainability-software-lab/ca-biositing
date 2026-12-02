@@ -167,6 +167,10 @@ DATABASE_URL="postgresql+psycopg2://biocirv_user:${PGPASSWORD}@localhost:${PGPOR
 # OK: biocirv_readonly, biocirv_mcp_ro cannot read auth tables: auth.api_key, auth.api_user
 ```
 
+The current script also checks `biocirv_mcp_ro`, which `0036` creates. On a
+database at `0032`–`0035` it exits 2 because that role is missing; run it after
+migrating to head.
+
 Smoke-test the service:
 
 1. `GET /health` returns 200 (the workflow's "Validate Deployment Health" job

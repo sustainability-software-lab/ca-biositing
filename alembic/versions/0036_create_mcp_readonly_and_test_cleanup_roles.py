@@ -29,6 +29,11 @@ TEST_CLEANUP_ROLE = "biocirv_test_cleanup"
 READ_SCHEMAS = ("public", "ca_biositing", "data_portal")
 DEFAULT_PRIVILEGE_OWNERS = ("biocirv_user", "postgres")
 CLEANUP_TABLES = ("auth.api_user", "auth.api_key")
+# (rolconfig entry, ALTER ROLE ... SET clause); the clause is inside EXECUTE '...'.
+MCP_RO_SETTINGS = (
+    ("default_transaction_read_only=on", "default_transaction_read_only = on"),
+    ("statement_timeout=10s", "statement_timeout = ''10s''"),
+)
 
 
 def upgrade() -> None:
@@ -61,9 +66,19 @@ def upgrade() -> None:
 
     # Deliberately not wrapped in an exception handler: on Cloud SQL this needs
     # ADMIN OPTION on the role, and a silently missing statement_timeout would
-    # be a security regression. Fail the migration instead.
-    op.execute(f"ALTER ROLE {MCP_RO_ROLE} SET default_transaction_read_only = on")
-    op.execute(f"ALTER ROLE {MCP_RO_ROLE} SET statement_timeout = '10s'")
+    # be a security regression. Fail the migration instead. Skipped when the
+    # exact setting is already present, so an operator can apply it as
+    # postgres and rerun the migration.
+    for setting, sql in MCP_RO_SETTINGS:
+        op.execute(
+            f"DO $$ BEGIN"
+            f" IF NOT EXISTS (SELECT 1 FROM pg_roles"
+            f" WHERE rolname = '{MCP_RO_ROLE}'"
+            f" AND rolconfig @> ARRAY['{setting}']) THEN"
+            f" EXECUTE 'ALTER ROLE {MCP_RO_ROLE} SET {sql}';"
+            f" END IF;"
+            f" END $$"
+        )
 
     op.execute(f"GRANT USAGE ON SCHEMA auth TO {TEST_CLEANUP_ROLE}")
     op.execute(f"GRANT SELECT, DELETE ON {', '.join(CLEANUP_TABLES)} TO {TEST_CLEANUP_ROLE}")
