@@ -8,6 +8,7 @@ from ca_biositing.datamodels.config import Settings
 
 _ENV_VARS = (
     "POSTGRES_HOST",
+    "POSTGRES_PORT",
     "DATABASE_URL",
     "INSTANCE_CONNECTION_NAME",
     "DB_USER",
