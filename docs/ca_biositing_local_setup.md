@@ -125,6 +125,20 @@ SELECT * FROM resource LIMIT 5;
 > Tables should exist, but may be empty if Google Sheet credentials are
 > unavailable.
 
+### MCP Database Roles (optional)
+
+Migration `0036` creates the `biocirv_mcp_ro` and `biocirv_test_cleanup` roles
+without login. To log in as them locally, run after migrating:
+
+```bash
+pixi run migrate
+pixi run db-mcp-roles-local
+```
+
+This sets dev passwords and refuses any non-local server, Cloud SQL, or database
+other than `biocirv_db`. See the commented `MCP_DB_URL` in
+`resources/docker/.env.example` for the connection string.
+
 ---
 
 ### Tear Down

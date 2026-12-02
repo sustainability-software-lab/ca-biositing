@@ -164,7 +164,7 @@ Then run the grant check against the same database:
 ```bash
 DATABASE_URL="postgresql+psycopg2://biocirv_user:${PGPASSWORD}@localhost:${PGPORT}/${PGDATABASE}" \
   pixi run python scripts/check_readonly_auth_grants.py
-# OK: biocirv_readonly cannot read auth tables: auth.api_key, auth.api_user
+# OK: biocirv_readonly, biocirv_mcp_ro cannot read auth tables: auth.api_key, auth.api_user
 ```
 
 Smoke-test the service:

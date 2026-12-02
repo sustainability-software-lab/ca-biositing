@@ -256,6 +256,94 @@ Both workflows set `DEPLOY_ENV` explicitly in their top-level `env:` block.
 9. Seed admin user (manual, idempotent):
    `DEPLOY_ENV=<env> pixi run -e deployment cloud-seed-admin`
 
+### MCP infrastructure (PR 0.5)
+
+PR 0.5 (#602) provisions secrets, database roles, and Cloud Run settings for the
+MCP server without enabling it: every revision runs with `MCP_ENABLED=false`.
+Roll it out to staging first, then production.
+
+| Resource                                                | Created by              | Notes                                         |
+| ------------------------------------------------------- | ----------------------- | --------------------------------------------- |
+| `biocirv-<env>-portal-jwt-secret-key`                   | Pulumi (generated)      |                                               |
+| `biocirv-<env>-mcp-consent-signing-key`                 | Pulumi (generated)      |                                               |
+| `biocirv-<env>-mcp-google-client-{id,secret}`           | Pulumi (no version)     | Versions added by hand in step 4              |
+| `biocirv-<env>-ro-biocirv_mcp_ro`                       | Pulumi (Cloud SQL user) | Read-only MCP login                           |
+| `biocirv-staging-test-cleanup-biocirv_test_cleanup`     | Pulumi (staging only)   | Production gets a NOLOGIN role only           |
+| Roles `biocirv_mcp_ro`, `biocirv_test_cleanup` + grants | Alembic `0036`          | Checked in CI by `scripts/check_mcp_roles.py` |
+
+The canonical MCP host is `mcp.calbioscape.org` in production (Cloud Run domain
+mapping) and the deterministic
+`biocirv-staging-webservice-<project_number>.us-west1.run.app` URL in staging
+(no mapping). `pulumi stack output mcp_host` shows the value in use.
+
+> **Before merging:** set the GitHub variable `ADMIN_EMAIL` for **each**
+> environment (staging and production). `pulumi_program()` raises if it is
+> empty, so both `deploy-staging.yml` and `deploy-production.yml` fail without
+> it. Leave `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 4.
+
+For each environment (staging, then production):
+
+1. **Variables.** Set `ADMIN_EMAIL`; leave `MCP_GOOGLE_OAUTH_CONFIGURED` unset
+   (the MCP Google secrets have no versions yet, and a revision that mounts an
+   empty secret fails to start).
+2. **Production only, before its first `pulumi up`:** confirm `calbioscape.org`
+   is verified in Google Search Console with the deployer service account as an
+   owner, or the `DomainMapping` creation fails.
+3. **Deploy.** Merge (staging) or publish a release (production). CI runs
+   `pulumi up`, which creates the secrets and Cloud SQL users; the migrate job
+   then applies `0036`.
+4. **Verify.**
+
+   ```bash
+   gcloud secrets list --filter='name~mcp|portal-jwt|test-cleanup'
+   gcloud run services describe biocirv-<env>-webservice --region=us-west1 \
+     --format='yaml(spec.template.spec.containers[0].env)' | grep -A1 MCP_ENABLED
+   # Staging only: the host in both outputs must match
+   DEPLOY_ENV=staging pixi run -e deployment cloud-outputs-direct | grep -E 'mcp_host|webservice_url'
+   ```
+
+   Through the Cloud SQL proxy:
+
+   ```sql
+   SELECT rolname, rolconfig FROM pg_roles
+   WHERE rolname IN ('biocirv_mcp_ro', 'biocirv_test_cleanup');
+   ```
+
+   `biocirv_mcp_ro` must show
+   `{default_transaction_read_only=on,statement_timeout=10s}`. If `0036` failed
+   on `ALTER ROLE` (Cloud SQL requires ADMIN OPTION on the role), connect as
+   `postgres` and run:
+
+   ```sql
+   ALTER ROLE biocirv_mcp_ro SET default_transaction_read_only = on;
+   ALTER ROLE biocirv_mcp_ro SET statement_timeout = '10s';
+   ```
+
+   then rerun the migrate job
+   (`DEPLOY_ENV=<env> IMAGE_TAG=<tag> pixi run -e deployment cloud-migrate-ci`).
+
+5. **MCP Google OAuth client.** Create a new OAuth client for MCP (separate from
+   the portal/Prefect one), then:
+
+   ```bash
+   printf 'CLIENT_ID' | gcloud secrets versions add biocirv-<env>-mcp-google-client-id --data-file=-
+   printf 'CLIENT_SECRET' | gcloud secrets versions add biocirv-<env>-mcp-google-client-secret --data-file=-
+   ```
+
+   Set the GitHub variable `MCP_GOOGLE_OAUTH_CONFIGURED=true`, redeploy, and
+   confirm the new revision is healthy (`GET /health` returns 200).
+
+6. **Production only: DNS.** Add the records from
+   `pulumi stack output domain_mapping_dns_records` at the `calbioscape.org` DNS
+   provider and wait for the managed certificate to become active
+   (`gcloud beta run domain-mappings describe --domain=mcp.calbioscape.org --region=us-west1`).
+7. **Seed admin.** Run
+   `DEPLOY_ENV=<env> pixi run -e deployment cloud-seed-admin` and confirm
+   `SELECT username, email FROM auth.api_user WHERE username = 'admin'` shows
+   `ADMIN_EMAIL`. The script skips an existing admin, so if the row predates
+   this PR set the email directly:
+   `UPDATE auth.api_user SET email = '<ADMIN_EMAIL>' WHERE username = 'admin';`
+
 ---
 
 ## Local Development: OAuth2-Proxy for Prefect UI

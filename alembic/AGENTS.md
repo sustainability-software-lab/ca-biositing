@@ -196,11 +196,17 @@ ON data_portal.mv_biomass_search (id)
 """)
 ```
 
-**Grant readonly access:**
+**Grant readonly access** (to both read-only roles; `biocirv_mcp_ro` exists from
+`0036`):
 
 ```python
 op.execute("GRANT SELECT ON data_portal.mv_biomass_search TO biocirv_readonly")
+op.execute("GRANT SELECT ON data_portal.mv_biomass_search TO biocirv_mcp_ro")
 ```
+
+Never grant anything on the `auth` schema to either read-only role.
+`biocirv_test_cleanup` gets only `SELECT, DELETE` on `auth.api_user` and
+`auth.api_key`.
 
 ### View Index Requirements
 
