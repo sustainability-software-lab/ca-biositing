@@ -543,6 +543,10 @@ def get_replicate_rsd_stats_subquery(
     Uses `func.stddev(...)` (PostgreSQL `STDDEV_SAMP`, SQLite test UDF `stddev`).
     Set `use_cte=True` to emit a `WITH` CTE instead of an inline subquery, avoiding
     repeated scans and SQL bloat when referenced multiple times.
+
+    Invariant: this query must remain an unfiltered `GROUP BY` over `measurements_subquery`
+    (no `WHERE` clause) so every base row matches a stats group when joined with
+    `outerjoin` + `coalesce(rsd_fail, 0) == 0`.
     """
     group_cols = [getattr(measurements_subquery.c, name) for name in group_col_names]
     value_col = getattr(measurements_subquery.c, value_col_name)

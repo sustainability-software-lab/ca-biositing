@@ -202,7 +202,7 @@ mv_biomass_fermentation = (
     .join(
         fermentation_qc_stats,
         and_(
-            fermentation_base.c.resource_id == fermentation_qc_stats.c.resource_id,
+            fermentation_base.c.resource_id.is_not_distinct_from(fermentation_qc_stats.c.resource_id),
             fermentation_base.c.geoid.is_not_distinct_from(fermentation_qc_stats.c.geoid),
             fermentation_base.c.strain_name.is_not_distinct_from(fermentation_qc_stats.c.strain_name),
             fermentation_base.c.pretreatment_method.is_not_distinct_from(fermentation_qc_stats.c.pretreatment_method),
