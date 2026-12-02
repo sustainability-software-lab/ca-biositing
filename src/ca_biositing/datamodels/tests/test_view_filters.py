@@ -214,3 +214,22 @@ def test_mv_biomass_volume_estimate_path_e_converts_corn_bushels_not_silage_tons
         r"lower\(obs_unit\.name\) = 'tons'\)\s+then observation\.value",
         sql,
     )
+
+
+def test_mv_biomass_volume_estimate_exposes_collectible_wet_and_substream_filter():
+    """Issue #511: mv_biomass_volume_estimate exposes gross + sustainably collectible
+    dry volumes, wet mid volume, metadata columns, and filters is_substream across all 5 paths."""
+    sql = " ".join(compile_sql(mv_biomass_volume_estimate).lower().split())
+    for col in [
+        "estimated_collectible_volume_min",
+        "estimated_collectible_volume_mid",
+        "estimated_collectible_volume_max",
+        "estimated_wet_volume_mid",
+        "moisture_content",
+        "processing_share",
+        "collectible_fraction",
+    ]:
+        assert col in sql
+    assert sql.count("coalesce(residue_factor.is_substream, false) is false") == 5
+    assert "coalesce(residue_factor.processing_share, 1.0) * coalesce(residue_factor.collectible_fraction, 1.0)" in sql
+    assert "nullif(1.0 - coalesce(residue_factor.moisture_content, 0.0), 0.0)" in sql

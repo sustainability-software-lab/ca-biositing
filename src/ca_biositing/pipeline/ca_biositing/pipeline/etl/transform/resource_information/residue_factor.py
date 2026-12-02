@@ -65,8 +65,20 @@ def transform_residue_factor(
     df = df.copy()
 
     # Apply standard cleaning (lowercase column names, basic string cleaning)
+    # Preserve casing on provenance, URL/DOI, basis description, and note fields (#511)
     logger.info("Step 1: Cleaning and normalizing column names")
-    df = cleaning_mod.standard_clean(df)
+    df = cleaning_mod.standard_clean(
+        df,
+        exclude_lowercase=[
+            "source",
+            "notes",
+            "retention_basis",
+            "basis_description",
+            "literature_citation",
+            "citation_doi_or_url",
+            "reference_cultivar_region",
+        ],
+    )
 
     # Log initial data quality
     logger.info(f"Columns after cleaning: {list(df.columns)}")
@@ -77,7 +89,15 @@ def transform_residue_factor(
     # ========================================
     logger.info("Step 2: Coercing numeric columns to Decimal")
 
-    decimal_cols = ["factor_min", "factor_max", "factor_mid", "prune_trim_yield"]
+    decimal_cols = [
+        "factor_min",
+        "factor_max",
+        "factor_mid",
+        "prune_trim_yield",
+        "moisture_content",
+        "processing_share",
+        "collectible_fraction",
+    ]
     for col in decimal_cols:
         if col in df.columns:
             # Convert to Decimal, preserving NaN
@@ -85,7 +105,7 @@ def transform_residue_factor(
                 if pd.isna(x):
                     return None
                 str_val = str(x).strip()
-                if not str_val or str_val.lower() in ('nan', 'none', ''):
+                if not str_val or str_val.lower() in ('nan', 'none', 'null', ''):
                     return None
                 try:
                     return Decimal(str_val)
@@ -95,16 +115,43 @@ def transform_residue_factor(
 
             df[col] = df[col].apply(safe_decimal_convert)
 
+    bool_cols = ["is_substream", "human_verified"]
+    for col in bool_cols:
+        if col in df.columns:
+            def safe_bool_convert(x):
+                if pd.isna(x):
+                    return False
+                if isinstance(x, bool):
+                    return x
+                str_val = str(x).strip().lower()
+                if str_val in ("true", "yes", "1", "t", "y"):
+                    return True
+                return False
+
+            df[col] = df[col].apply(safe_bool_convert)
+
+    # Per-row fallback from retention_basis (sheet column T) into basis_description
+    if "retention_basis" in df.columns:
+        if "basis_description" in df.columns:
+            empty_mask = df["basis_description"].isna() | (
+                df["basis_description"].astype(str).str.strip() == ""
+            )
+            df.loc[empty_mask, "basis_description"] = df.loc[empty_mask, "retention_basis"]
+        else:
+            df["basis_description"] = df["retention_basis"]
+
     # ========================================
     # Step 3: Foreign Key Resolution
     # ========================================
     logger.info("Step 3: Resolving foreign keys (resource, data_source, unit)")
 
-    # Resource Normalization (resource → resource_id)
+    # Resource Normalization (resource → resource_id; optional parent_resource → parent_resource_id)
     # Also capture resource_name from Resource.name for denormalization
     normalize_columns = {
         "resource": (Resource, "name"),
     }
+    if "parent_resource" in df.columns and df["parent_resource"].notna().any():
+        normalize_columns["parent_resource"] = (Resource, "name")
 
     normalized_dfs = normalize_dataframes(df, normalize_columns)
     df = normalized_dfs[0]
@@ -224,6 +271,16 @@ def transform_residue_factor(
         "factor_mid",
         "prune_trim_yield",
         "prune_trim_yield_unit_id",
+        "moisture_content",
+        "processing_share",
+        "collectible_fraction",
+        "is_substream",
+        "parent_resource_id",
+        "basis_description",
+        "literature_citation",
+        "citation_doi_or_url",
+        "reference_cultivar_region",
+        "human_verified",
         "notes",
     ]
 
