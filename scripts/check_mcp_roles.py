@@ -2,7 +2,8 @@
 
 biocirv_mcp_ro must be read-only with a statement timeout, read the data
 schemas, and write nothing. biocirv_test_cleanup may only SELECT and DELETE
-the auth tables. Neither role may hold superuser, CREATEROLE, or CREATEDB.
+the auth tables. Neither role may hold superuser, CREATEROLE, or CREATEDB, or
+be a member of Cloud SQL's cloudsqlsuperuser.
 
 Usage:
     DATABASE_URL=postgresql+psycopg2://... python scripts/check_mcp_roles.py
@@ -59,6 +60,17 @@ def _attribute_violations(conn: sa.Connection) -> list[str]:
         ):
             if value:
                 violations.append(f"{name} has {flag}")
+
+    has_cloudsqlsuperuser = conn.execute(
+        sa.text("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cloudsqlsuperuser')")
+    ).scalar()
+    if has_cloudsqlsuperuser:
+        for role in ROLES:
+            if conn.execute(
+                sa.text("SELECT pg_has_role(:role, 'cloudsqlsuperuser', 'MEMBER')"),
+                {"role": role},
+            ).scalar():
+                violations.append(f"{role} is a member of cloudsqlsuperuser")
     return violations
 
 
@@ -79,7 +91,7 @@ def _mcp_ro_violations(conn: sa.Connection) -> list[str]:
 
     for schema in MCP_RO_NO_WRITE_SCHEMAS:
         for table in conn.execute(TABLES_IN_SCHEMA, {"schema": schema}).scalars():
-            for priv in ("INSERT", "UPDATE", "DELETE"):
+            for priv in ("INSERT", "UPDATE", "DELETE", "TRUNCATE", "TRIGGER", "REFERENCES"):
                 if _has_table_privilege(conn, MCP_RO_ROLE, table, priv):
                     violations.append(f"{MCP_RO_ROLE} has {priv} on {table}")
     return violations
@@ -91,7 +103,7 @@ def _test_cleanup_violations(conn: sa.Connection) -> list[str]:
         for priv in ("SELECT", "DELETE"):
             if not _has_table_privilege(conn, TEST_CLEANUP_ROLE, table, priv):
                 violations.append(f"{TEST_CLEANUP_ROLE} lacks {priv} on {table}")
-        for priv in ("INSERT", "UPDATE"):
+        for priv in ("INSERT", "UPDATE", "TRUNCATE"):
             if _has_table_privilege(conn, TEST_CLEANUP_ROLE, table, priv):
                 violations.append(f"{TEST_CLEANUP_ROLE} has {priv} on {table}")
 

@@ -11,7 +11,9 @@ from cloud_sql import CloudSQLResources
 from config import (
     DB_USER,
     GCP_PROJECT,
+    MCP_RO_USER,
     READONLY_USERS,
+    RESTRICTED_DB_USER_ROLES,
     SA_DASHBOARDS_PUBLISHER,
     SECRET_DB_PASSWORD,
     SECRET_GSHEETS,
@@ -235,12 +237,18 @@ def create_secrets(
         readonly_passwords[username] = ro_password
 
         # Create the Cloud SQL user
+        ro_user_kwargs = (
+            {"database_roles": RESTRICTED_DB_USER_ROLES}
+            if username == MCP_RO_USER
+            else {}
+        )
         ro_user = gcp.sql.User(
             f"ro-user-{username}",
             name=username,
             instance=sql.instance.name,
             password=ro_password.result,
             deletion_policy="ABANDON",
+            **ro_user_kwargs,
         )
         readonly_users[username] = ro_user
 
@@ -280,6 +288,7 @@ def create_secrets(
             instance=sql.instance.name,
             password=tc_password.result,
             deletion_policy="ABANDON",
+            database_roles=RESTRICTED_DB_USER_ROLES,
         )
         test_cleanup_users[username] = tc_user
 

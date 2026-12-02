@@ -32,6 +32,8 @@ DASHBOARDS_BUCKET_NAME = f"biocirv-{STACK_NAME}-dashboards"
 # Read-only users
 READONLY_USERS = ["biocirv_readonly", "biocirv_mcp_ro"]
 MCP_RO_USER = "biocirv_mcp_ro"
+# A non-empty list stops Cloud SQL from auto-granting cloudsqlsuperuser to new users.
+RESTRICTED_DB_USER_ROLES = ["pg_read_all_settings"]
 
 # Test-cleanup login (staging only; production gets a NOLOGIN role via migration)
 TEST_CLEANUP_USERS = ["biocirv_test_cleanup"] if STACK_NAME == "staging" else []

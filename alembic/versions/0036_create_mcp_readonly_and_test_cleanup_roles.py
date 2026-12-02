@@ -98,7 +98,10 @@ def downgrade() -> None:
                 f"DO $$ BEGIN "
                 f"  ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA {schema} "
                 f"  REVOKE SELECT ON TABLES FROM {MCP_RO_ROLE}; "
-                f"EXCEPTION WHEN undefined_object THEN NULL; "
+                f"EXCEPTION "
+                f"  WHEN undefined_object THEN NULL; "
+                f"  WHEN insufficient_privilege THEN "
+                f"    RAISE NOTICE 'Skipping ALTER DEFAULT PRIVILEGES for role % due to insufficient privileges', '{owner}'; "
                 f"END $$"
             )
         op.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA {schema} FROM {MCP_RO_ROLE}")

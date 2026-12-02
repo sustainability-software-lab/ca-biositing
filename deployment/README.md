@@ -284,7 +284,9 @@ in use.
 > preview and deploy jobs of both `deploy-staging.yml` and
 > `deploy-production.yml` fail without it; the preview jobs have no GitHub
 > environment and need the repository-level value. Leave
-> `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 5.
+> `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 5. Local `cloud-plan` and
+> `cloud-deploy` runs (and their `-direct` variants) also need `ADMIN_EMAIL`
+> exported in your shell.
 
 For each environment (staging, then production):
 
@@ -333,6 +335,20 @@ For each environment (staging, then production):
    `DATABASE_URL=... pixi run python scripts/check_mcp_roles.py` through the
    proxy. This fallback has only been tested locally; validate it in staging
    before relying on it in production.
+
+   If `check_mcp_roles.py` reports `cloudsqlsuperuser` membership, `CREATEROLE`,
+   or `CREATEDB` on Cloud SQL (users created before Pulumi set
+   `database_roles`), connect as `postgres` and run:
+
+   ```sql
+   ALTER ROLE biocirv_mcp_ro NOCREATEROLE NOCREATEDB;
+   REVOKE cloudsqlsuperuser FROM biocirv_mcp_ro;
+   -- Staging only:
+   ALTER ROLE biocirv_test_cleanup NOCREATEROLE NOCREATEDB;
+   REVOKE cloudsqlsuperuser FROM biocirv_test_cleanup;
+   ```
+
+   Then rerun `check_mcp_roles.py`.
 
 5. **MCP Google OAuth client.** Create a new OAuth client for MCP (separate from
    the portal/Prefect one), then:

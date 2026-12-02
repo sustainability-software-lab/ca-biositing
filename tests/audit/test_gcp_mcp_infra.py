@@ -73,6 +73,10 @@ def test_mcp_ro_user_and_secret(monkeypatch: pytest.MonkeyPatch) -> None:
 
     user = recorder.find("SqlUser", "ro-user-biocirv_mcp_ro")
     assert user["name"] == "biocirv_mcp_ro"
+    assert user["database_roles"] == ["pg_read_all_settings"]
+    assert "database_roles" not in recorder.find(
+        "SqlUser", "ro-user-biocirv_readonly"
+    )
     assert "biocirv-staging-ro-biocirv_mcp_ro" in _secret_ids(recorder)
     assert (
         str(secrets.readonly_secrets["biocirv_mcp_ro"].secret_id)
@@ -92,6 +96,8 @@ def test_test_cleanup_user_only_in_staging(
 
     if deploy_env == "staging":
         assert "biocirv_test_cleanup" in user_names
+        tc_user = recorder.find("SqlUser", "test-cleanup-user-biocirv_test_cleanup")
+        assert tc_user["database_roles"] == ["pg_read_all_settings"]
         assert secret_id in _secret_ids(recorder)
         assert secret_id in _versioned_secret_ids(recorder)
         assert set(secrets.test_cleanup_secrets) == {"biocirv_test_cleanup"}
