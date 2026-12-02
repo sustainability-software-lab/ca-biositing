@@ -25,7 +25,12 @@ from config import (
     SECRET_OAUTH2_CLIENT_ID,
     SECRET_OAUTH2_CLIENT_SECRET,
     SECRET_OAUTH2_COOKIE_SECRET,
+    SECRET_PORTAL_JWT_KEY,
+    SECRET_MCP_CONSENT_KEY,
+    SECRET_MCP_GOOGLE_CLIENT_ID,
+    SECRET_MCP_GOOGLE_CLIENT_SECRET,
     STACK_NAME,
+    TEST_CLEANUP_USERS,
 )
 
 
@@ -54,6 +59,17 @@ class SecretResources:
     oauth2_client_secret_secret: gcp.secretmanager.Secret = None
     oauth2_cookie_secret: random.RandomPassword = None
     oauth2_cookie_secret_sm: gcp.secretmanager.Secret = None
+    portal_jwt_secret: random.RandomPassword = None
+    portal_jwt_secret_sm: gcp.secretmanager.Secret = None
+    mcp_consent_key: random.RandomPassword = None
+    mcp_consent_key_sm: gcp.secretmanager.Secret = None
+    mcp_google_client_id_secret: gcp.secretmanager.Secret = None
+    mcp_google_client_secret_secret: gcp.secretmanager.Secret = None
+    test_cleanup_users: dict = field(default_factory=dict)
+    test_cleanup_passwords: dict = field(default_factory=dict)
+    test_cleanup_secrets: dict[str, gcp.secretmanager.Secret] = field(
+        default_factory=dict
+    )
 
 
 def grant_dashboards_publisher_readonly_secret_access(
@@ -245,6 +261,44 @@ def create_secrets(
             secret_data=ro_password.result,
         )
 
+    # Test-cleanup users (staging only)
+    test_cleanup_users = {}
+    test_cleanup_passwords = {}
+    test_cleanup_secrets = {}
+
+    for username in TEST_CLEANUP_USERS:
+        tc_password = random.RandomPassword(
+            f"test-cleanup-password-{username}",
+            length=32,
+            special=False,
+        )
+        test_cleanup_passwords[username] = tc_password
+
+        tc_user = gcp.sql.User(
+            f"test-cleanup-user-{username}",
+            name=username,
+            instance=sql.instance.name,
+            password=tc_password.result,
+            deletion_policy="ABANDON",
+        )
+        test_cleanup_users[username] = tc_user
+
+        tc_secret = gcp.secretmanager.Secret(
+            f"test-cleanup-password-secret-{username}",
+            secret_id=f"biocirv-{STACK_NAME}-test-cleanup-{username}",
+            replication=gcp.secretmanager.SecretReplicationArgs(
+                auto=gcp.secretmanager.SecretReplicationAutoArgs(),
+            ),
+            opts=secret_opts,
+        )
+        test_cleanup_secrets[username] = tc_secret
+
+        gcp.secretmanager.SecretVersion(
+            f"test-cleanup-password-version-{username}",
+            secret=tc_secret.id,
+            secret_data=tc_password.result,
+        )
+
     # Postgres superuser password
     postgres_password = random.RandomPassword(
         "postgres-password",
@@ -357,6 +411,66 @@ def create_secrets(
         secret_data=oauth2_cookie_secret.result,
     )
 
+    # Portal JWT signing secret
+    portal_jwt_secret = random.RandomPassword(
+        "portal-jwt-secret-key", length=64, special=False
+    )
+
+    portal_jwt_secret_sm = gcp.secretmanager.Secret(
+        "portal-jwt-secret",
+        secret_id=SECRET_PORTAL_JWT_KEY,
+        replication=gcp.secretmanager.SecretReplicationArgs(
+            auto=gcp.secretmanager.SecretReplicationAutoArgs(),
+        ),
+        opts=secret_opts,
+    )
+
+    gcp.secretmanager.SecretVersion(
+        "portal-jwt-secret-version",
+        secret=portal_jwt_secret_sm.id,
+        secret_data=portal_jwt_secret.result,
+    )
+
+    # MCP consent signing key
+    mcp_consent_key = random.RandomPassword(
+        "mcp-consent-signing-key", length=64, special=False
+    )
+
+    mcp_consent_key_sm = gcp.secretmanager.Secret(
+        "mcp-consent-signing-key-secret",
+        secret_id=SECRET_MCP_CONSENT_KEY,
+        replication=gcp.secretmanager.SecretReplicationArgs(
+            auto=gcp.secretmanager.SecretReplicationAutoArgs(),
+        ),
+        opts=secret_opts,
+    )
+
+    gcp.secretmanager.SecretVersion(
+        "mcp-consent-signing-key-version",
+        secret=mcp_consent_key_sm.id,
+        secret_data=mcp_consent_key.result,
+    )
+
+    # MCP: Google OAuth client ID (version added manually post-deploy)
+    mcp_google_client_id_secret = gcp.secretmanager.Secret(
+        "mcp-google-client-id-secret",
+        secret_id=SECRET_MCP_GOOGLE_CLIENT_ID,
+        replication=gcp.secretmanager.SecretReplicationArgs(
+            auto=gcp.secretmanager.SecretReplicationAutoArgs(),
+        ),
+        opts=secret_opts,
+    )
+
+    # MCP: Google OAuth client secret (version added manually post-deploy)
+    mcp_google_client_secret_secret = gcp.secretmanager.Secret(
+        "mcp-google-client-secret-secret",
+        secret_id=SECRET_MCP_GOOGLE_CLIENT_SECRET,
+        replication=gcp.secretmanager.SecretReplicationArgs(
+            auto=gcp.secretmanager.SecretReplicationAutoArgs(),
+        ),
+        opts=secret_opts,
+    )
+
     resources = SecretResources(
         db_password=db_password,
         db_user=db_user,
@@ -380,6 +494,15 @@ def create_secrets(
         oauth2_client_secret_secret=oauth2_client_secret_secret,
         oauth2_cookie_secret=oauth2_cookie_secret,
         oauth2_cookie_secret_sm=oauth2_cookie_secret_sm,
+        portal_jwt_secret=portal_jwt_secret,
+        portal_jwt_secret_sm=portal_jwt_secret_sm,
+        mcp_consent_key=mcp_consent_key,
+        mcp_consent_key_sm=mcp_consent_key_sm,
+        mcp_google_client_id_secret=mcp_google_client_id_secret,
+        mcp_google_client_secret_secret=mcp_google_client_secret_secret,
+        test_cleanup_users=test_cleanup_users,
+        test_cleanup_passwords=test_cleanup_passwords,
+        test_cleanup_secrets=test_cleanup_secrets,
     )
     grant_dashboards_publisher_readonly_secret_access(
         resources,
