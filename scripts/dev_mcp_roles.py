@@ -3,7 +3,9 @@
 Migration 0036 creates biocirv_mcp_ro and biocirv_test_cleanup as NOLOGIN.
 This script enables login on a local database only; it refuses any host other
 than localhost, 127.0.0.1, or the Compose service `db`, and the Cloud SQL proxy
-ports used for staging (5434) and production (5435).
+ports used for staging (5434) and production (5435). Because a Cloud SQL proxy
+can listen on any local port, it also refuses servers that have the
+cloudsqlsuperuser role or whose current database is not biocirv_db.
 
 Usage:
     pixi run db-mcp-roles-local
@@ -17,6 +19,7 @@ import sys
 import sqlalchemy as sa
 from sqlalchemy.engine import URL, make_url
 
+LOCAL_DATABASE = "biocirv_db"
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "db")
 PROXY_PORTS = (5434, 5435)
 DEV_PASSWORDS = {
@@ -30,6 +33,25 @@ def assert_local(url: URL) -> None:
         raise SystemExit(
             f"Refusing to set dev passwords on {url.host}:{url.port}; "
             "this script only targets a local database"
+        )
+
+
+def assert_local_server(conn: sa.Connection) -> None:
+    database, is_cloud_sql = conn.execute(
+        sa.text(
+            "SELECT current_database(), "
+            "EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cloudsqlsuperuser')"
+        )
+    ).one()
+    if is_cloud_sql:
+        raise SystemExit(
+            "Refusing to set dev passwords: server has the cloudsqlsuperuser role, "
+            "so it is Cloud SQL, not a local database"
+        )
+    if database != LOCAL_DATABASE:
+        raise SystemExit(
+            f"Refusing to set dev passwords: connected to database {database!r}, "
+            f"expected {LOCAL_DATABASE!r}"
         )
 
 
@@ -48,6 +70,7 @@ def main() -> int:
 
     engine = sa.create_engine(url)
     with engine.begin() as conn:
+        assert_local_server(conn)
         existing = set(
             conn.execute(
                 sa.text("SELECT rolname FROM pg_roles WHERE rolname = ANY(:roles)"),
