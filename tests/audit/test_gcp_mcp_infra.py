@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import importlib
 import sys
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import pytest
 
-from tests.audit.test_gcp_dashboard_iam import ResourceRecorder, _install_pulumi_mocks
+from tests.audit.test_gcp_dashboard_iam import (
+    FakeOutput,
+    ResourceRecorder,
+    _install_pulumi_mocks,
+)
 
 
 def _create_secrets(
@@ -104,3 +110,224 @@ def test_dashboards_publisher_not_granted_mcp_ro_secret(
 
     targets = {str(m["secret_id"]) for m in recorder.by_kind("SecretIamMember")}
     assert targets == {f"biocirv-{deploy_env}-ro-biocirv_readonly"}
+
+
+def _args(**kwargs: Any) -> SimpleNamespace:
+    return SimpleNamespace(**kwargs)
+
+
+class _RecordingModule(SimpleNamespace):
+    """Mocked pulumi_gcp submodule: listed resources are recorded, *Args are namespaces."""
+
+    def __init__(self, resources: dict[str, Any]) -> None:
+        super().__init__(**resources)
+
+    def __getattr__(self, name: str) -> Any:
+        if name.endswith("Args"):
+            return _args
+        raise AttributeError(name)
+
+
+def _install_cloud_run_mocks(recorder: ResourceRecorder) -> None:
+    gcp_mod = sys.modules["pulumi_gcp"]
+
+    def _make_service(resource_name: str, **kwargs: Any) -> SimpleNamespace:
+        return recorder.record(
+            "CloudRunService",
+            resource_name,
+            uri=FakeOutput(f"https://{kwargs['name']}-hash.a.run.app"),
+            **kwargs,
+        )
+
+    def _rec(kind: str, builder: Any = None) -> type:
+        def _new(cls: type, resource_name: str, **kwargs: Any) -> Any:
+            if builder is not None:
+                return builder(resource_name, **kwargs)
+            return recorder.record(kind, resource_name, **kwargs)
+
+        return type(kind, (), {"__new__": _new})
+
+    gcp_mod.cloudrunv2 = _RecordingModule(  # type: ignore[attr-defined]
+        {
+            "Service": _rec("CloudRunService", _make_service),
+            "Job": _rec("CloudRunJob"),
+            "ServiceIamMember": _rec("CloudRunServiceIamMember"),
+        }
+    )
+    gcp_mod.cloudrun = _RecordingModule(  # type: ignore[attr-defined]
+        {"DomainMapping": _rec("DomainMapping")}
+    )
+
+
+def _create_cloud_run(
+    monkeypatch: pytest.MonkeyPatch,
+    deploy_env: str,
+    admin_email: str = "admin@example.org",
+    google_oauth_configured: str | None = None,
+) -> tuple[ResourceRecorder, object, object]:
+    monkeypatch.setenv("ADMIN_EMAIL", admin_email)
+    if google_oauth_configured is None:
+        monkeypatch.delenv("MCP_GOOGLE_OAUTH_CONFIGURED", raising=False)
+    else:
+        monkeypatch.setenv("MCP_GOOGLE_OAUTH_CONFIGURED", google_oauth_configured)
+    recorder, secrets = _create_secrets(monkeypatch, deploy_env)
+    _install_cloud_run_mocks(recorder)
+    monkeypatch.delitem(sys.modules, "cloud_run", raising=False)
+    cloud_run = importlib.import_module("cloud_run")
+    monkeypatch.setitem(sys.modules, "cloud_run", cloud_run)
+
+    iam_res = sys.modules["iam"].create_service_accounts()
+    fake_sql = SimpleNamespace(
+        instance=SimpleNamespace(
+            name=f"biocirv-{deploy_env}",
+            connection_name=FakeOutput(f"biocirv-470318:us-west1:biocirv-{deploy_env}"),
+        )
+    )
+    cr = cloud_run.create_cloud_run_resources(fake_sql, secrets, iam_res)
+    return recorder, secrets, cr
+
+
+def _webservice(recorder: ResourceRecorder) -> SimpleNamespace:
+    return recorder.find("CloudRunService", "webservice")["template"]
+
+
+def _webservice_envs(recorder: ResourceRecorder) -> dict[str, str]:
+    container = _webservice(recorder).containers[0]
+    return {e.name: str(e.value) for e in container.envs}
+
+
+def _webservice_command(recorder: ResourceRecorder) -> str:
+    return str(_webservice(recorder).containers[0].args[2])
+
+
+def test_webservice_mcp_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Webservice carries MCP static envs and exports MCP secrets in its start command."""
+    recorder, _, _ = _create_cloud_run(monkeypatch, "staging")
+
+    envs = _webservice_envs(recorder)
+    assert envs["DEPLOYMENT_ENV"] == "staging"
+    assert envs["MCP_ENABLED"] == "false"
+    assert envs["SERVER_BIND_HOST"] == "0.0.0.0"
+
+    command = _webservice_command(recorder)
+    assert "export PORTAL_JWT_SECRET_KEY=" in command
+    assert "export MCP_CONSENT_SIGNING_KEY=" in command
+    assert "export MCP_DB_URL=" in command
+    assert "biocirv_mcp_ro:" in command
+    assert "?host=/cloudsql/" in command
+    assert command.endswith(
+        "exec uvicorn ca_biositing.webservice.main:app --host 0.0.0.0 --port 8080"
+    )
+
+    mounted = {str(v.secret.secret) for v in _webservice(recorder).volumes if getattr(v, "secret", None)}
+    assert {
+        "projects/biocirv-470318/secrets/biocirv-staging-portal-jwt-secret-key",
+        "projects/biocirv-470318/secrets/biocirv-staging-mcp-consent-signing-key",
+        "projects/biocirv-470318/secrets/biocirv-staging-ro-biocirv_mcp_ro",
+    } <= mounted
+
+
+def test_staging_mcp_urls_use_run_app_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Staging MCP URLs use the deterministic run.app host built from the project number."""
+    recorder, _, cr = _create_cloud_run(monkeypatch, "staging")
+
+    host = "biocirv-staging-webservice-123456789012.us-west1.run.app"
+    envs = _webservice_envs(recorder)
+    assert envs["MCP_RESOURCE_URL"] == f"https://{host}/mcp"
+    assert envs["MCP_ISSUER_URL"] == f"https://{host}"
+    assert envs["MCP_ALLOWED_HOSTS"] == f'["{host}"]'
+    assert recorder.by_kind("DomainMapping") == []
+    assert cr.domain_mapping is None
+
+
+def test_production_mcp_urls_use_custom_domain(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Production MCP URLs use mcp.calbioscape.org, mapped to the webservice."""
+    recorder, _, cr = _create_cloud_run(monkeypatch, "production")
+
+    envs = _webservice_envs(recorder)
+    assert envs["MCP_RESOURCE_URL"] == "https://mcp.calbioscape.org/mcp"
+    assert envs["MCP_ISSUER_URL"] == "https://mcp.calbioscape.org"
+    assert envs["MCP_ALLOWED_HOSTS"] == '["mcp.calbioscape.org"]'
+    assert envs["DEPLOYMENT_ENV"] == "production"
+
+    mappings = recorder.by_kind("DomainMapping")
+    assert len(mappings) == 1
+    mapping = mappings[0]
+    assert mapping["name"] == "mcp.calbioscape.org"
+    assert mapping["location"] == "us-west1"
+    assert mapping["metadata"].namespace == "biocirv-470318"
+    assert mapping["spec"].route_name == "biocirv-production-webservice"
+    assert cr.domain_mapping is mapping["instance"]
+
+
+@pytest.mark.parametrize("configured", [None, "true"])
+def test_webservice_omits_mcp_google_mounts_until_configured(
+    monkeypatch: pytest.MonkeyPatch, configured: str | None
+) -> None:
+    """Versionless MCP Google secrets are mounted only once MCP_GOOGLE_OAUTH_CONFIGURED=true."""
+    recorder, _, _ = _create_cloud_run(
+        monkeypatch, "staging", google_oauth_configured=configured
+    )
+
+    template = _webservice(recorder)
+    mounted = {str(v.secret.secret) for v in template.volumes if getattr(v, "secret", None)}
+    google = {
+        "projects/biocirv-470318/secrets/biocirv-staging-mcp-google-client-id",
+        "projects/biocirv-470318/secrets/biocirv-staging-mcp-google-client-secret",
+    }
+    command = _webservice_command(recorder)
+    mount_paths = {m.mount_path for m in template.containers[0].volume_mounts}
+    if configured == "true":
+        assert google <= mounted
+        assert "export MCP_GOOGLE_CLIENT_ID=" in command
+        assert "export MCP_GOOGLE_CLIENT_SECRET=" in command
+        assert {
+            "/secrets/mcp-google-client-id",
+            "/secrets/mcp-google-client-secret",
+        } <= mount_paths
+    else:
+        assert not google & mounted
+        assert "MCP_GOOGLE_CLIENT_ID" not in command
+        assert not any("mcp-google" in p for p in mount_paths)
+
+
+def test_seed_admin_passes_email(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Seed-admin job receives ADMIN_EMAIL as an env var and passes it via --email."""
+    recorder, _, _ = _create_cloud_run(
+        monkeypatch, "staging", admin_email="ops@example.org"
+    )
+
+    container = recorder.find("CloudRunJob", "seed-admin-job")["template"].template.containers[0]
+    assert '--email "$ADMIN_EMAIL"' in str(container.args[2])
+    envs = {e.name: str(e.value) for e in container.envs}
+    assert envs["ADMIN_EMAIL"] == "ops@example.org"
+
+
+def test_pulumi_program_requires_admin_email(monkeypatch: pytest.MonkeyPatch) -> None:
+    """deploy.pulumi_program() fails fast when ADMIN_EMAIL is not set."""
+    monkeypatch.delenv("ADMIN_EMAIL", raising=False)
+    _install_pulumi_mocks(monkeypatch, deploy_env="staging")
+    enabled: list[bool] = []
+    stubs = {
+        "apis": {"enable_apis": lambda: enabled.append(True)},
+        "artifact_registry": {
+            "create_artifact_registry": None,
+            "create_quayio_registry": None,
+        },
+        "storage": {"create_storage_resources": None},
+        "networking": {"create_cloud_nat": None},
+        "cloud_run": {"create_cloud_run_resources": None},
+    }
+    for stub_name, attrs in stubs.items():
+        stub = ModuleType(stub_name)
+        for attr, value in attrs.items():
+            setattr(stub, attr, value)
+        monkeypatch.setitem(sys.modules, stub_name, stub)
+    monkeypatch.delitem(sys.modules, "deploy", raising=False)
+    deploy_mod = importlib.import_module("deploy")
+
+    with pytest.raises(ValueError, match="ADMIN_EMAIL"):
+        deploy_mod.pulumi_program()
+    assert enabled == []

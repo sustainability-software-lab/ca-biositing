@@ -6,11 +6,16 @@ import sys
 import pulumi
 from pulumi import automation as auto
 
+import pulumi_gcp as gcp
+
 from config import (
+    ADMIN_EMAIL,
     BACKEND_URL,
+    GCP_PROJECT,
     PROJECT_NAME,
     STACK_NAME,
     configure_stack,
+    mcp_host,
 )
 
 # Import module functions (each creates a group of resources)
@@ -28,6 +33,11 @@ from wif import create_wif
 
 def pulumi_program():
     """Inline Pulumi program defining all GCP infrastructure."""
+    if not ADMIN_EMAIL:
+        raise ValueError(
+            "ADMIN_EMAIL must be set (seed-admin job email) before running Pulumi"
+        )
+
     # 1. Enable required GCP APIs — downstream resources depend on these.
     api_services = enable_apis()
 
@@ -142,6 +152,12 @@ def pulumi_program():
     pulumi.export("oauth2_proxy_url", cr.oauth2_proxy.uri)
     pulumi.export("migration_job_name", cr.migration_job.name)
     pulumi.export("seed_admin_job_name", cr.seed_admin_job.name)
+    pulumi.export(
+        "mcp_host",
+        mcp_host(gcp.organizations.get_project(project_id=GCP_PROJECT).number),
+    )
+    if cr.domain_mapping is not None:
+        pulumi.export("domain_mapping_dns_records", cr.domain_mapping.statuses)
 
     # Storage
     pulumi.export("image_bucket_name", storage.bucket.name)

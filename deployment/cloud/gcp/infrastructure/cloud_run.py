@@ -1,12 +1,14 @@
 """Cloud Run Services and Jobs."""
 
 from dataclasses import dataclass
+import json
 from typing import Sequence
 
 import pulumi
 import pulumi_gcp as gcp
 
 from config import (
+    GCP_PROJECT,
     GCP_REGION,
     STACK_NAME,
     DASHBOARDS_BUCKET_NAME,
@@ -27,6 +29,11 @@ from config import (
     CR_PREFECT_WORKER_NAME,
     CR_OAUTH2_PROXY_NAME,
     OAUTH2_PROXY_EMAIL_DOMAIN,
+    MCP_RO_USER,
+    MCP_CUSTOM_DOMAIN,
+    MCP_GOOGLE_OAUTH_CONFIGURED,
+    ADMIN_EMAIL,
+    mcp_host,
 )
 from cloud_sql import CloudSQLResources
 from secret_manager import SecretResources
@@ -41,6 +48,7 @@ class CloudRunResources:
     prefect_server: gcp.cloudrunv2.Service
     prefect_worker: gcp.cloudrunv2.Service
     oauth2_proxy: gcp.cloudrunv2.Service
+    domain_mapping: gcp.cloudrun.DomainMapping | None = None
 
 
 def create_cloud_run_resources(
@@ -51,6 +59,31 @@ def create_cloud_run_resources(
 ) -> CloudRunResources:
     """Create all Cloud Run Services and Jobs."""
     run_opts = pulumi.ResourceOptions(depends_on=depends_on or [])
+
+    host = mcp_host(gcp.organizations.get_project(project_id=GCP_PROJECT).number)
+
+    # (volume name, secret, env var exported from the mounted file)
+    mcp_secret_mounts = [
+        ("portal-jwt-secret", secrets.portal_jwt_secret_sm, "PORTAL_JWT_SECRET_KEY"),
+        ("mcp-consent-key", secrets.mcp_consent_key_sm, "MCP_CONSENT_SIGNING_KEY"),
+        ("mcp-ro-password", secrets.readonly_secrets[MCP_RO_USER], None),
+    ]
+    if MCP_GOOGLE_OAUTH_CONFIGURED:
+        mcp_secret_mounts += [
+            ("mcp-google-client-id", secrets.mcp_google_client_id_secret, "MCP_GOOGLE_CLIENT_ID"),
+            ("mcp-google-client-secret", secrets.mcp_google_client_secret_secret, "MCP_GOOGLE_CLIENT_SECRET"),
+        ]
+    mcp_exports = "".join(
+        f"&& export {env}=$(cat /secrets/{vol}/value) "
+        for vol, _, env in mcp_secret_mounts
+        if env
+    )
+    # Passwords are alphanumeric (special=False), so no URL-encoding is needed.
+    mcp_db_url_export = (
+        f'&& export MCP_DB_URL="postgresql://{MCP_RO_USER}:'
+        '$(cat /secrets/mcp-ro-password/value)'
+        '@/${POSTGRES_DB}?host=/cloudsql/${INSTANCE_CONNECTION_NAME}" '
+    )
 
     # --- 5.2: FastAPI Webservice ---
     # Secrets are mounted as volumes (not value_source env vars) because the
@@ -78,7 +111,9 @@ def create_cloud_run_resources(
                         "export DB_PASS=$(cat /secrets/db-password/value) "
                         "&& export API_JWT_SECRET_KEY=$(cat /secrets/jwt-secret/value) "
                         "&& export GOOGLE_CLIENT_ID=$(cat /secrets/oauth2-client-id/value) "
-                        "&& exec uvicorn ca_biositing.webservice.main:app "
+                        + mcp_exports
+                        + mcp_db_url_export
+                        + "&& exec uvicorn ca_biositing.webservice.main:app "
                         "--host 0.0.0.0 --port 8080",
                     ],
                     ports=gcp.cloudrunv2.ServiceTemplateContainerPortsArgs(
@@ -123,6 +158,19 @@ def create_cloud_run_resources(
                             value="/app/gsheets-credentials/credentials.json",
                         ),
                         *(
+                            gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(
+                                name=name, value=value,
+                            )
+                            for name, value in [
+                                ("DEPLOYMENT_ENV", STACK_NAME),
+                                ("MCP_ENABLED", "false"),
+                                ("SERVER_BIND_HOST", "0.0.0.0"),
+                                ("MCP_RESOURCE_URL", f"https://{host}/mcp"),
+                                ("MCP_ISSUER_URL", f"https://{host}"),
+                                ("MCP_ALLOWED_HOSTS", json.dumps([host])),
+                            ]
+                        ),
+                        *(
                             [gcp.cloudrunv2.ServiceTemplateContainerEnvArgs(
                                 name="API_CORS_ORIGINS",
                                 value=CORS_ORIGINS,
@@ -151,6 +199,12 @@ def create_cloud_run_resources(
                         gcp.cloudrunv2.ServiceTemplateContainerVolumeMountArgs(
                             name="gsheets-credentials",
                             mount_path="/app/gsheets-credentials",
+                        ),
+                        *(
+                            gcp.cloudrunv2.ServiceTemplateContainerVolumeMountArgs(
+                                name=vol, mount_path=f"/secrets/{vol}",
+                            )
+                            for vol, _, _ in mcp_secret_mounts
                         ),
                     ],
                     # Cloud Run v2 supports startup_probe and liveness_probe only.
@@ -219,6 +273,18 @@ def create_cloud_run_resources(
                             version="latest", path="credentials.json",
                         )],
                     ),
+                ),
+                *(
+                    gcp.cloudrunv2.ServiceTemplateVolumeArgs(
+                        name=vol,
+                        secret=gcp.cloudrunv2.ServiceTemplateVolumeSecretArgs(
+                            secret=secret.name,
+                            items=[gcp.cloudrunv2.ServiceTemplateVolumeSecretItemArgs(
+                                version="latest", path="value",
+                            )],
+                        ),
+                    )
+                    for vol, secret, _ in mcp_secret_mounts
                 ),
             ],
         ),
@@ -327,7 +393,8 @@ def create_cloud_run_resources(
                             "sh", "-c",
                             "export DB_PASS=$(cat /secrets/db-password/value) "
                             "&& export ADMIN_PASSWORD=$(cat /secrets/admin-password/value) "
-                            "&& exec python scripts/create_admin.py --username admin",
+                            "&& exec python scripts/create_admin.py --username admin "
+                            '--email "$ADMIN_EMAIL"',
                         ],
                         resources=gcp.cloudrunv2.JobTemplateTemplateContainerResourcesArgs(
                             limits={"cpu": "1", "memory": "512Mi"},
@@ -344,6 +411,10 @@ def create_cloud_run_resources(
                             gcp.cloudrunv2.JobTemplateTemplateContainerEnvArgs(
                                 name="INSTANCE_CONNECTION_NAME",
                                 value=sql.instance.connection_name,
+                            ),
+                            gcp.cloudrunv2.JobTemplateTemplateContainerEnvArgs(
+                                name="ADMIN_EMAIL",
+                                value=ADMIN_EMAIL,
                             ),
                         ],
                         volume_mounts=[
@@ -820,6 +891,18 @@ def create_cloud_run_resources(
         member="allUsers",
     )
 
+    # --- MCP custom domain (production only) ---
+    domain_mapping = None
+    if MCP_CUSTOM_DOMAIN:
+        domain_mapping = gcp.cloudrun.DomainMapping(
+            "webservice-domain-mapping",
+            location=GCP_REGION,
+            name=MCP_CUSTOM_DOMAIN,
+            metadata=gcp.cloudrun.DomainMappingMetadataArgs(namespace=GCP_PROJECT),
+            spec=gcp.cloudrun.DomainMappingSpecArgs(route_name=webservice.name),
+            opts=run_opts,
+        )
+
     return CloudRunResources(
         webservice=webservice,
         migration_job=migration_job,
@@ -827,4 +910,5 @@ def create_cloud_run_resources(
         prefect_server=prefect_server,
         prefect_worker=prefect_worker,
         oauth2_proxy=oauth2_proxy,
+        domain_mapping=domain_mapping,
     )
