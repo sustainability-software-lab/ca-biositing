@@ -135,7 +135,6 @@ maintaining data integrity.
     JSON parsing
 
   ### **Testing & Diagnostics**
-
   - Comprehensive test script (`test_usda_comprehensive.py`) now:
     - Handles empty API responses and JSON parsing errors gracefully
     - Only prints debug output for TOMATOES if an error occurs
