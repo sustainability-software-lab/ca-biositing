@@ -85,22 +85,17 @@ WIF_PROVIDER_ID = f"github-oidc-{STACK_NAME}"
 # CORS origins for webservice (JSON array string for Cloud Run env var)
 CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "")
 
-# MCP: canonical host (custom domain in production; staging uses the run.app URL)
-MCP_CUSTOM_DOMAIN: str | None = {"production": "mcp.calbioscape.org"}.get(STACK_NAME)
+# MCP: canonical host, mapped to the webservice manually (gcloud), not by Pulumi
+MCP_HOST: str = {
+    "production": "mcp.calbioscape.org",
+    "staging": "mcp-staging.calbioscape.org",
+}[STACK_NAME]
 # Seed-admin email; required at `pulumi up` time (deploy.pulumi_program() raises if empty)
 ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "")
 # MCP Google OAuth secrets are created without versions; mount them only once populated
 MCP_GOOGLE_OAUTH_CONFIGURED = (
     os.environ.get("MCP_GOOGLE_OAUTH_CONFIGURED", "").lower() == "true"
 )
-
-
-def mcp_host(project_number: str) -> str:
-    """Return the canonical MCP host for this stack."""
-    return (
-        MCP_CUSTOM_DOMAIN
-        or f"{CR_WEBSERVICE_NAME}-{project_number}.{GCP_REGION}.run.app"
-    )
 
 # Container images — override with env vars to use digest/commit-based tags
 # instead of :latest (which Pulumi cannot detect changes for).

@@ -388,7 +388,6 @@ def test_deploy_pulumi_program_wires_service_accounts_into_create_secrets(
                 oauth2_proxy=SimpleNamespace(uri="https://auth"),
                 migration_job=SimpleNamespace(name="mig"),
                 seed_admin_job=SimpleNamespace(name="seed"),
-                domain_mapping=None,
             )
         },
     }.items():

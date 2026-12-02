@@ -8,7 +8,6 @@ import pulumi
 import pulumi_gcp as gcp
 
 from config import (
-    GCP_PROJECT,
     GCP_REGION,
     STACK_NAME,
     DASHBOARDS_BUCKET_NAME,
@@ -30,10 +29,9 @@ from config import (
     CR_OAUTH2_PROXY_NAME,
     OAUTH2_PROXY_EMAIL_DOMAIN,
     MCP_RO_USER,
-    MCP_CUSTOM_DOMAIN,
+    MCP_HOST,
     MCP_GOOGLE_OAUTH_CONFIGURED,
     ADMIN_EMAIL,
-    mcp_host,
 )
 from cloud_sql import CloudSQLResources
 from secret_manager import SecretResources
@@ -48,7 +46,6 @@ class CloudRunResources:
     prefect_server: gcp.cloudrunv2.Service
     prefect_worker: gcp.cloudrunv2.Service
     oauth2_proxy: gcp.cloudrunv2.Service
-    domain_mapping: gcp.cloudrun.DomainMapping | None = None
 
 
 def create_cloud_run_resources(
@@ -59,8 +56,6 @@ def create_cloud_run_resources(
 ) -> CloudRunResources:
     """Create all Cloud Run Services and Jobs."""
     run_opts = pulumi.ResourceOptions(depends_on=depends_on or [])
-
-    host = mcp_host(gcp.organizations.get_project(project_id=GCP_PROJECT).number)
 
     # (volume name, secret, env var exported from the mounted file)
     mcp_secret_mounts = [
@@ -165,9 +160,9 @@ def create_cloud_run_resources(
                                 ("DEPLOYMENT_ENV", STACK_NAME),
                                 ("MCP_ENABLED", "false"),
                                 ("SERVER_BIND_HOST", "0.0.0.0"),
-                                ("MCP_RESOURCE_URL", f"https://{host}/mcp"),
-                                ("MCP_ISSUER_URL", f"https://{host}"),
-                                ("MCP_ALLOWED_HOSTS", json.dumps([host])),
+                                ("MCP_RESOURCE_URL", f"https://{MCP_HOST}/mcp"),
+                                ("MCP_ISSUER_URL", f"https://{MCP_HOST}"),
+                                ("MCP_ALLOWED_HOSTS", json.dumps([MCP_HOST])),
                             ]
                         ),
                         *(
@@ -891,18 +886,6 @@ def create_cloud_run_resources(
         member="allUsers",
     )
 
-    # --- MCP custom domain (production only) ---
-    domain_mapping = None
-    if MCP_CUSTOM_DOMAIN:
-        domain_mapping = gcp.cloudrun.DomainMapping(
-            "webservice-domain-mapping",
-            location=GCP_REGION,
-            name=MCP_CUSTOM_DOMAIN,
-            metadata=gcp.cloudrun.DomainMappingMetadataArgs(namespace=GCP_PROJECT),
-            spec=gcp.cloudrun.DomainMappingSpecArgs(route_name=webservice.name),
-            opts=run_opts,
-        )
-
     return CloudRunResources(
         webservice=webservice,
         migration_job=migration_job,
@@ -910,5 +893,4 @@ def create_cloud_run_resources(
         prefect_server=prefect_server,
         prefect_worker=prefect_worker,
         oauth2_proxy=oauth2_proxy,
-        domain_mapping=domain_mapping,
     )

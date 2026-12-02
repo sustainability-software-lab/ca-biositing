@@ -271,10 +271,12 @@ Roll it out to staging first, then production.
 | `biocirv-staging-test-cleanup-biocirv_test_cleanup`     | Pulumi (staging only)   | Production gets a NOLOGIN role only           |
 | Roles `biocirv_mcp_ro`, `biocirv_test_cleanup` + grants | Alembic `0036`          | Checked in CI by `scripts/check_mcp_roles.py` |
 
-The canonical MCP host is `mcp.calbioscape.org` in production (Cloud Run domain
-mapping) and the deterministic
-`biocirv-staging-webservice-<project_number>.us-west1.run.app` URL in staging
-(no mapping). The `mcp_host` output of
+The canonical MCP host is `mcp.calbioscape.org` in production and
+`mcp-staging.calbioscape.org` in staging. Each is a Cloud Run domain mapping to
+the environment's webservice, created by hand with `gcloud` (step 5), not by
+Pulumi — the same way as the six existing `calbioscape.org` mappings
+(`calbioscape.org`, `staging`, `api`, `api-staging`, `prefect`,
+`prefect-staging`). The `mcp_host` output of
 `DEPLOY_ENV=<env> pixi run -e deployment cloud-outputs-direct` shows the value
 in use.
 
@@ -284,7 +286,7 @@ in use.
 > preview and deploy jobs of both `deploy-staging.yml` and
 > `deploy-production.yml` fail without it; the preview jobs have no GitHub
 > environment and need the repository-level value. Leave
-> `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 5. Local `cloud-plan` and
+> `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 4. Local `cloud-plan` and
 > `cloud-deploy` runs (and their `-direct` variants) also need `ADMIN_EMAIL`
 > exported in your shell.
 
@@ -293,20 +295,15 @@ For each environment (staging, then production):
 1. **Variables.** Set `ADMIN_EMAIL`; leave `MCP_GOOGLE_OAUTH_CONFIGURED` unset
    (the MCP Google secrets have no versions yet, and a revision that mounts an
    empty secret fails to start).
-2. **Production only, before its first `pulumi up`:** confirm `calbioscape.org`
-   is verified in Google Search Console with the deployer service account as an
-   owner, or the `DomainMapping` creation fails.
-3. **Deploy.** Merge (staging) or publish a release (production). CI runs
+2. **Deploy.** Merge (staging) or publish a release (production). CI runs
    `pulumi up`, which creates the secrets and Cloud SQL users; the migrate job
    then applies `0036`.
-4. **Verify.**
+3. **Verify.**
 
    ```bash
    gcloud secrets list --filter='name~mcp|portal-jwt|test-cleanup'
    gcloud run services describe biocirv-<env>-webservice --region=us-west1 \
      --format='yaml(spec.template.spec.containers[0].env)' | grep -A1 MCP_ENABLED
-   # Staging only: the host in both outputs must match
-   DEPLOY_ENV=staging pixi run -e deployment cloud-outputs-direct | grep -E 'mcp_host|webservice_url'
    ```
 
    Through the Cloud SQL proxy:
@@ -350,7 +347,7 @@ For each environment (staging, then production):
 
    Then rerun `check_mcp_roles.py`.
 
-5. **MCP Google OAuth client.** Create a new OAuth client for MCP (separate from
+4. **MCP Google OAuth client.** Create a new OAuth client for MCP (separate from
    the portal/Prefect one), then:
 
    ```bash
@@ -361,12 +358,24 @@ For each environment (staging, then production):
    Set the GitHub variable `MCP_GOOGLE_OAUTH_CONFIGURED=true`, redeploy, and
    confirm the new revision is healthy (`GET /health` returns 200).
 
-6. **Production only: DNS.** Add the records from `domain_mapping_dns_records`
-   (from `DEPLOY_ENV=production pixi run -e deployment cloud-outputs-direct`) at
-   the `calbioscape.org` DNS provider and wait for the managed certificate to
-   become active
-   (`gcloud beta run domain-mappings describe --domain=mcp.calbioscape.org --region=us-west1`).
-7. **Seed admin.** Run
+5. **MCP domain mapping.** Do this once per environment before MCP is enabled;
+   it can be done any time after merge and is not required while
+   `MCP_ENABLED=false`. `<mcp host>` is `mcp-staging.calbioscape.org` (staging)
+   or `mcp.calbioscape.org` (production):
+
+   ```bash
+   gcloud beta run domain-mappings create --service=biocirv-<env>-webservice \
+     --domain=<mcp host> --region=us-west1 --project=biocirv-470318
+   ```
+
+   Add the DNS record it prints (CNAME `ghs.googlehosted.com.`, same as
+   `api.calbioscape.org`) at the `calbioscape.org` DNS provider, then wait for
+   the managed certificate to become active
+   (`gcloud beta run domain-mappings describe --domain=<mcp host> --region=us-west1`).
+   Confirm `DEPLOY_ENV=<env> pixi run -e deployment cloud-outputs-direct` shows
+   `mcp_host` equal to the mapped host.
+
+6. **Seed admin.** Run
    `DEPLOY_ENV=<env> pixi run -e deployment cloud-seed-admin` and confirm
    `SELECT username, email FROM auth.api_user WHERE username = 'admin'` shows
    `ADMIN_EMAIL`. The script skips an existing admin, so if the row predates

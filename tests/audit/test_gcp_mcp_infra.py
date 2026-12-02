@@ -160,9 +160,6 @@ def _install_cloud_run_mocks(recorder: ResourceRecorder) -> None:
             "ServiceIamMember": _rec("CloudRunServiceIamMember"),
         }
     )
-    gcp_mod.cloudrun = _RecordingModule(  # type: ignore[attr-defined]
-        {"DomainMapping": _rec("DomainMapping")}
-    )
 
 
 def _create_cloud_run(
@@ -233,39 +230,30 @@ def test_webservice_mcp_env(monkeypatch: pytest.MonkeyPatch) -> None:
     } <= mounted
 
 
-def test_staging_mcp_urls_use_run_app_host(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Staging MCP URLs use the deterministic run.app host built from the project number."""
-    recorder, _, cr = _create_cloud_run(monkeypatch, "staging")
+def _assert_mcp_urls(
+    monkeypatch: pytest.MonkeyPatch, deploy_env: str, host: str
+) -> None:
+    recorder, _, cr = _create_cloud_run(monkeypatch, deploy_env)
 
-    host = "biocirv-staging-webservice-123456789012.us-west1.run.app"
     envs = _webservice_envs(recorder)
     assert envs["MCP_RESOURCE_URL"] == f"https://{host}/mcp"
     assert envs["MCP_ISSUER_URL"] == f"https://{host}"
     assert envs["MCP_ALLOWED_HOSTS"] == f'["{host}"]'
+    assert envs["DEPLOYMENT_ENV"] == deploy_env
     assert recorder.by_kind("DomainMapping") == []
-    assert cr.domain_mapping is None
+    assert not hasattr(cr, "domain_mapping")
 
 
-def test_production_mcp_urls_use_custom_domain(
+def test_staging_mcp_urls_use_mcp_staging_host(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Production MCP URLs use mcp.calbioscape.org, mapped to the webservice."""
-    recorder, _, cr = _create_cloud_run(monkeypatch, "production")
+    """Staging MCP URLs use the manually mapped mcp-staging.calbioscape.org host."""
+    _assert_mcp_urls(monkeypatch, "staging", "mcp-staging.calbioscape.org")
 
-    envs = _webservice_envs(recorder)
-    assert envs["MCP_RESOURCE_URL"] == "https://mcp.calbioscape.org/mcp"
-    assert envs["MCP_ISSUER_URL"] == "https://mcp.calbioscape.org"
-    assert envs["MCP_ALLOWED_HOSTS"] == '["mcp.calbioscape.org"]'
-    assert envs["DEPLOYMENT_ENV"] == "production"
 
-    mappings = recorder.by_kind("DomainMapping")
-    assert len(mappings) == 1
-    mapping = mappings[0]
-    assert mapping["name"] == "mcp.calbioscape.org"
-    assert mapping["location"] == "us-west1"
-    assert mapping["metadata"].namespace == "biocirv-470318"
-    assert mapping["spec"].route_name == "biocirv-production-webservice"
-    assert cr.domain_mapping is mapping["instance"]
+def test_production_mcp_urls_use_mcp_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Production MCP URLs use the manually mapped mcp.calbioscape.org host."""
+    _assert_mcp_urls(monkeypatch, "production", "mcp.calbioscape.org")
 
 
 @pytest.mark.parametrize("configured", [None, "true"])
