@@ -214,6 +214,7 @@ compile-mv-fixes = { cmd = "python scripts/compile_mv_fixes.py", description = "
 # Database Reset
 db-reset-local = { cmd = "python scripts/db_reset.py --env local", description = "Reset local database (requires Docker services)" }
 db-reset-local-dry-run = { cmd = "python scripts/db_reset.py --env local --dry-run", description = "Preview local database reset without execution" }
+db-mcp-roles-local = { cmd = "python scripts/dev_mcp_roles.py", description = "Give local MCP roles dev passwords (run after migrate)" }
 db-reset-staging = { cmd = "python scripts/db_reset.py --env staging", description = "Reset staging database (interactive confirmation required)" }
 db-reset-staging-force = { cmd = "python scripts/db_reset.py --env staging --force", description = "Force reset staging database (non-interactive)" }
 db-reset-prod = { cmd = "python scripts/db_reset.py --env production", description = "Reset production database (interactive confirmation required)" }
