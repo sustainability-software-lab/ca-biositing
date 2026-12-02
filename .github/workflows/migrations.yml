@@ -11,6 +11,7 @@ on:
       - "pixi.lock"
       - ".github/workflows/migrations.yml"
       - "scripts/check_readonly_auth_grants.py"
+      - "scripts/check_mcp_roles.py"
   push:
     branches:
       - main
@@ -22,6 +23,7 @@ on:
       - "pixi.lock"
       - ".github/workflows/migrations.yml"
       - "scripts/check_readonly_auth_grants.py"
+      - "scripts/check_mcp_roles.py"
 
 permissions:
   contents: read
@@ -70,6 +72,9 @@ jobs:
 
       - name: Verify read-only role cannot read auth tables
         run: pixi run -e py312 python scripts/check_readonly_auth_grants.py
+
+      - name: Verify MCP role settings and grants
+        run: pixi run -e py312 python scripts/check_mcp_roles.py
 
       - name: Verify migration head matches models
         run: pixi run -e py312 alembic check

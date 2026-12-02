@@ -1,9 +1,11 @@
-"""Fail if the biocirv_readonly role can read any auth table (CBS-SEC-003).
+"""Fail if a read-only role can read any auth table (CBS-SEC-003, #602).
+
+Checked roles: biocirv_readonly and biocirv_mcp_ro.
 
 Auth tables are every SQLModel table registered by
 ``ca_biositing.datamodels.models.auth``, so new auth models are checked
 automatically. Their owned sequences are checked too, as is the dedicated
-auth schema itself (no USAGE, no default privileges for the role).
+auth schema itself (no USAGE, no default privileges for the roles).
 
 Usage:
     DATABASE_URL=postgresql+psycopg2://... python scripts/check_readonly_auth_grants.py
@@ -16,7 +18,7 @@ import sys
 
 import sqlalchemy as sa
 
-READONLY_ROLE = "biocirv_readonly"
+READONLY_ROLES = ("biocirv_readonly", "biocirv_mcp_ro")
 
 
 def auth_table_names() -> list[str]:
@@ -38,13 +40,15 @@ def auth_table_names() -> list[str]:
     return sorted(names)
 
 
-def find_schema_violations(conn: sa.Connection, schemas: set[str]) -> list[str]:
+def find_schema_violations(
+    conn: sa.Connection, role: str, schemas: set[str]
+) -> list[str]:
     """Dedicated auth schemas must grant the role no USAGE and no default privileges."""
     violations = []
     for schema in sorted(schemas - {"public"}):
         if conn.execute(
             sa.text("SELECT has_schema_privilege(:role, :s, 'USAGE')"),
-            {"role": READONLY_ROLE, "s": schema},
+            {"role": role, "s": schema},
         ).scalar():
             violations.append(f"schema {schema} (USAGE)")
         if conn.execute(
@@ -53,18 +57,20 @@ def find_schema_violations(conn: sa.Connection, schemas: set[str]) -> list[str]:
                 "WHERE d.defaclnamespace IN (0, CAST(:s AS regnamespace)) "
                 "AND a.grantee = CAST(:role AS regrole)"
             ),
-            {"role": READONLY_ROLE, "s": schema},
+            {"role": role, "s": schema},
         ).first():
             violations.append(f"schema {schema} (default privileges)")
     return violations
 
 
-def find_violations(conn: sa.Connection, tables: list[str]) -> list[str]:
-    violations = find_schema_violations(conn, {t.split(".", 1)[0] for t in tables})
+def find_violations(conn: sa.Connection, role: str, tables: list[str]) -> list[str]:
+    violations = find_schema_violations(
+        conn, role, {t.split(".", 1)[0] for t in tables}
+    )
     for qualified in tables:
         if conn.execute(
             sa.text("SELECT has_table_privilege(:role, :t, 'SELECT')"),
-            {"role": READONLY_ROLE, "t": qualified},
+            {"role": role, "t": qualified},
         ).scalar():
             violations.append(f"table {qualified}")
         schema, table = qualified.split(".", 1)
@@ -85,7 +91,7 @@ def find_violations(conn: sa.Connection, tables: list[str]) -> list[str]:
                     "SELECT has_sequence_privilege(:role, :s, 'SELECT') "
                     "OR has_sequence_privilege(:role, :s, 'USAGE')"
                 ),
-                {"role": READONLY_ROLE, "s": seq},
+                {"role": role, "s": seq},
             ).scalar():
                 violations.append(f"sequence {seq}")
     return violations
@@ -104,24 +110,33 @@ def main() -> int:
 
     engine = sa.create_engine(url)
     with engine.connect() as conn:
-        role_exists = conn.execute(
-            sa.text("SELECT 1 FROM pg_roles WHERE rolname = :role"),
-            {"role": READONLY_ROLE},
-        ).scalar()
-        if not role_exists:
-            print(f"Role {READONLY_ROLE} does not exist; nothing was verified", file=sys.stderr)
+        existing = set(
+            conn.execute(
+                sa.text("SELECT rolname FROM pg_roles WHERE rolname = ANY(:roles)"),
+                {"roles": list(READONLY_ROLES)},
+            ).scalars()
+        )
+        missing = [r for r in READONLY_ROLES if r not in existing]
+        if missing:
+            print(
+                f"Roles {', '.join(missing)} do not exist; nothing was verified",
+                file=sys.stderr,
+            )
             return 2
-        violations = find_violations(conn, tables)
+        violations = {role: find_violations(conn, role, tables) for role in READONLY_ROLES}
 
-    if violations:
-        print(f"{READONLY_ROLE} can read auth objects:", file=sys.stderr)
-        for v in violations:
-            print(f"  - {v}", file=sys.stderr)
+    failed = False
+    for role, role_violations in violations.items():
+        if role_violations:
+            failed = True
+            print(f"{role} can read auth objects:", file=sys.stderr)
+            for v in role_violations:
+                print(f"  - {v}", file=sys.stderr)
+    if failed:
         return 1
 
-    print(f"OK: {READONLY_ROLE} cannot read auth tables: {', '.join(tables)}")
+    print(f"OK: {', '.join(READONLY_ROLES)} cannot read auth tables: {', '.join(tables)}")
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main())

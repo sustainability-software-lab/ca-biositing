@@ -1,0 +1,90 @@
+"""Create MCP read-only and test-cleanup roles (#602)
+
+Revision ID: 0036
+Revises: 0035
+Create Date: 2026-12-02
+
+biocirv_mcp_ro mirrors biocirv_readonly (SELECT on public, ca_biositing,
+data_portal, plus default privileges) with no access to the auth schema, and is
+pinned to read-only transactions with a 10s statement timeout.
+biocirv_test_cleanup may only SELECT and DELETE the auth tables.
+
+Pulumi creates the Cloud SQL logins; this migration creates NOLOGIN roles only
+where they are missing (production cleanup, local, CI). scripts/check_mcp_roles.py
+verifies the result in CI.
+
+"""
+from typing import Sequence, Union
+
+from alembic import op
+
+# revision identifiers, used by Alembic.
+revision: str = "0036"
+down_revision: Union[str, Sequence[str], None] = "0035"
+branch_labels: Union[str, Sequence[str], None] = None
+depends_on: Union[str, Sequence[str], None] = None
+
+MCP_RO_ROLE = "biocirv_mcp_ro"
+TEST_CLEANUP_ROLE = "biocirv_test_cleanup"
+READ_SCHEMAS = ("public", "ca_biositing", "data_portal")
+DEFAULT_PRIVILEGE_OWNERS = ("biocirv_user", "postgres")
+CLEANUP_TABLES = ("auth.api_user", "auth.api_key")
+
+
+def upgrade() -> None:
+    for role in (MCP_RO_ROLE, TEST_CLEANUP_ROLE):
+        op.execute(
+            f"DO $$ BEGIN"
+            f" CREATE ROLE {role} NOLOGIN;"
+            f" EXCEPTION WHEN duplicate_object THEN NULL;"
+            f" END $$"
+        )
+
+    for schema in READ_SCHEMAS:
+        op.execute(f"GRANT USAGE ON SCHEMA {schema} TO {MCP_RO_ROLE}")
+        op.execute(f"GRANT SELECT ON ALL TABLES IN SCHEMA {schema} TO {MCP_RO_ROLE}")
+
+        for owner in DEFAULT_PRIVILEGE_OWNERS:
+            op.execute(
+                f"DO $$ BEGIN "
+                f"  EXECUTE format('ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT SELECT ON TABLES TO {MCP_RO_ROLE}', '{owner}', '{schema}'); "
+                f"EXCEPTION "
+                f"  WHEN undefined_object THEN NULL; "
+                f"  WHEN insufficient_privilege THEN "
+                f"    RAISE NOTICE 'Skipping ALTER DEFAULT PRIVILEGES for role % due to insufficient privileges', '{owner}'; "
+                f"END $$"
+            )
+
+    op.execute(f"REVOKE ALL ON SCHEMA auth FROM {MCP_RO_ROLE}")
+    op.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA auth FROM {MCP_RO_ROLE}")
+    op.execute(f"REVOKE ALL ON ALL SEQUENCES IN SCHEMA auth FROM {MCP_RO_ROLE}")
+
+    # Deliberately not wrapped in an exception handler: on Cloud SQL this needs
+    # ADMIN OPTION on the role, and a silently missing statement_timeout would
+    # be a security regression. Fail the migration instead.
+    op.execute(f"ALTER ROLE {MCP_RO_ROLE} SET default_transaction_read_only = on")
+    op.execute(f"ALTER ROLE {MCP_RO_ROLE} SET statement_timeout = '10s'")
+
+    op.execute(f"GRANT USAGE ON SCHEMA auth TO {TEST_CLEANUP_ROLE}")
+    op.execute(f"GRANT SELECT, DELETE ON {', '.join(CLEANUP_TABLES)} TO {TEST_CLEANUP_ROLE}")
+
+
+def downgrade() -> None:
+    # Roles are not dropped: Pulumi owns the Cloud SQL logins for them.
+    op.execute(f"REVOKE ALL ON {', '.join(CLEANUP_TABLES)} FROM {TEST_CLEANUP_ROLE}")
+    op.execute(f"REVOKE ALL ON SCHEMA auth FROM {TEST_CLEANUP_ROLE}")
+
+    op.execute(f"ALTER ROLE {MCP_RO_ROLE} RESET statement_timeout")
+    op.execute(f"ALTER ROLE {MCP_RO_ROLE} RESET default_transaction_read_only")
+
+    for schema in READ_SCHEMAS:
+        for owner in DEFAULT_PRIVILEGE_OWNERS:
+            op.execute(
+                f"DO $$ BEGIN "
+                f"  ALTER DEFAULT PRIVILEGES FOR ROLE {owner} IN SCHEMA {schema} "
+                f"  REVOKE SELECT ON TABLES FROM {MCP_RO_ROLE}; "
+                f"EXCEPTION WHEN undefined_object THEN NULL; "
+                f"END $$"
+            )
+        op.execute(f"REVOKE ALL ON ALL TABLES IN SCHEMA {schema} FROM {MCP_RO_ROLE}")
+        op.execute(f"REVOKE USAGE ON SCHEMA {schema} FROM {MCP_RO_ROLE}")
