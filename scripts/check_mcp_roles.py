@@ -157,6 +157,14 @@ def _test_cleanup_violations(conn: sa.Connection) -> list[str]:
     held_set = {(table, priv) for table, priv, _ in held}
 
     violations = [
+        f"{TEST_CLEANUP_ROLE} lacks USAGE on schema {schema}"
+        for schema in sorted({t.split(".", 1)[0] for t in CLEANUP_TABLES})
+        if not conn.execute(
+            sa.text("SELECT has_schema_privilege(:role, :s, 'USAGE')"),
+            {"role": TEST_CLEANUP_ROLE, "s": schema},
+        ).scalar()
+    ]
+    violations += [
         f"{TEST_CLEANUP_ROLE} lacks {priv} on {table}"
         for table in CLEANUP_TABLES
         for priv in CLEANUP_REQUIRED_PRIVILEGES
