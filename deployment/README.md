@@ -348,6 +348,17 @@ For each environment (staging, then production):
 
    Then rerun `check_mcp_roles.py`.
 
+   If `check_mcp_roles.py` reports `<role> has CREATE on schema public`,
+   migration `0036`'s `REVOKE CREATE ON SCHEMA public FROM PUBLIC` only warned
+   (biocirv_user neither owns schema `public` nor made the original grant).
+   Connect as `postgres` and run:
+
+   ```sql
+   REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+   ```
+
+   Then rerun `check_mcp_roles.py`.
+
 4. **MCP Google OAuth client.** Create a new OAuth client for MCP (separate from
    the portal/Prefect one), then:
 

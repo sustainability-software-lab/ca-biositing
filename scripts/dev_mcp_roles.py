@@ -24,7 +24,9 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "db")
 PROXY_PORTS = (5434, 5435)
 # libpq lets these URL query parameters override the host, port, or database.
 TARGET_QUERY_KEYS = ("host", "hostaddr", "port", "service", "servicefile", "dbname", "options")
-TARGET_ENV_VARS = ("PGSERVICE", "PGHOST", "PGHOSTADDR", "PGSERVICEFILE")
+TARGET_ENV_VARS = (
+    "PGSERVICE", "PGHOST", "PGHOSTADDR", "PGSERVICEFILE", "PGPORT", "PGDATABASE",
+)
 DEV_PASSWORDS = {
     "biocirv_mcp_ro": "biocirv_mcp_ro_dev",
     "biocirv_test_cleanup": "biocirv_test_cleanup_dev",

@@ -42,10 +42,11 @@ def test_assert_local_allows_unrelated_query():
     assert_local(make_url("postgresql+psycopg2://u:p@localhost:5432/biocirv_db?sslmode=disable"))
 
 
-def test_main_refuses_libpq_target_env(monkeypatch):
-    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg2://u:p@localhost:5432/biocirv_db")
-    monkeypatch.setenv("PGSERVICE", "prod")
-    with pytest.raises(SystemExit, match="PGSERVICE"):
+@pytest.mark.parametrize(("var", "value"), [("PGSERVICE", "prod"), ("PGPORT", "5435")])
+def test_main_refuses_libpq_target_env(monkeypatch, var, value):
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg2://u:p@localhost/biocirv_db")
+    monkeypatch.setenv(var, value)
+    with pytest.raises(SystemExit, match=var):
         dev_mcp_roles.main()
 
 
