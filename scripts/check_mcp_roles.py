@@ -1,10 +1,12 @@
 """Fail if the MCP database roles drift from their intended settings and grants (#602).
 
 biocirv_mcp_ro must be read-only with a statement timeout, read the data
-schemas, and write nothing. biocirv_test_cleanup may only SELECT and DELETE
-the auth tables and holds no other table privilege anywhere. Neither role may
-hold superuser, CREATEROLE, or CREATEDB, be a member of Cloud SQL's
-cloudsqlsuperuser, or have CREATE on any non-system schema.
+schemas (public, ca_biositing, data_portal, biocirv_public), and hold no
+write privilege on any table in any non-system schema, including auth.
+biocirv_test_cleanup may only SELECT and DELETE the auth tables and holds no
+other table privilege anywhere. Neither role may hold superuser, CREATEROLE,
+or CREATEDB, be a member of Cloud SQL's cloudsqlsuperuser, or have CREATE on
+any non-system schema.
 
 Usage:
     DATABASE_URL=postgresql+psycopg2://... python scripts/check_mcp_roles.py
@@ -22,19 +24,19 @@ TEST_CLEANUP_ROLE = "biocirv_test_cleanup"
 ROLES = (MCP_RO_ROLE, TEST_CLEANUP_ROLE)
 
 MCP_RO_SETTINGS = ("default_transaction_read_only=on", "statement_timeout=10s")
-MCP_RO_READ_SCHEMAS = ("ca_biositing", "data_portal", "biocirv_public")
-MCP_RO_NO_WRITE_SCHEMAS = ("public", "ca_biositing", "data_portal", "biocirv_public")
+MCP_RO_READ_SCHEMAS = ("public", "ca_biositing", "data_portal", "biocirv_public")
 CLEANUP_TABLES = ("auth.api_user", "auth.api_key")
 SYSTEM_SCHEMAS = ("pg_catalog", "information_schema")
 TABLE_PRIVILEGES = (
     "SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER",
 )
 CLEANUP_REQUIRED_PRIVILEGES = ("SELECT", "DELETE")
+WRITE_PRIVILEGES = tuple(p for p in TABLE_PRIVILEGES if p != "SELECT")
 
-# Every table privilege biocirv_test_cleanup holds outside pg_catalog,
-# information_schema, and pg_toast*, flagging SELECT that PUBLIC also holds
-# (e.g. PostGIS's spatial_ref_sys), which is not a grant to this role.
-CLEANUP_HELD_PRIVILEGES = sa.text(
+# Every table privilege a role holds outside pg_catalog, information_schema,
+# and pg_toast*, flagging privileges PUBLIC also holds (e.g. SELECT on
+# PostGIS's spatial_ref_sys), which are not grants to the role itself.
+HELD_PRIVILEGES = sa.text(
     "SELECT n.nspname || '.' || c.relname, p.priv, "
     "EXISTS (SELECT 1 FROM aclexplode(c.relacl) a "
     "  WHERE a.grantee = 0 AND a.privilege_type = p.priv) "
@@ -137,17 +139,21 @@ def _mcp_ro_violations(conn: sa.Connection) -> list[str]:
             if not _has_table_privilege(conn, MCP_RO_ROLE, table, "SELECT"):
                 violations.append(f"{MCP_RO_ROLE} lacks SELECT on {table}")
 
-    for schema in MCP_RO_NO_WRITE_SCHEMAS:
-        for table in conn.execute(TABLES_IN_SCHEMA, {"schema": schema}).scalars():
-            for priv in ("INSERT", "UPDATE", "DELETE", "TRUNCATE", "TRIGGER", "REFERENCES"):
-                if _has_table_privilege(conn, MCP_RO_ROLE, table, priv):
-                    violations.append(f"{MCP_RO_ROLE} has {priv} on {table}")
+    writes = conn.execute(
+        HELD_PRIVILEGES,
+        {
+            "role": MCP_RO_ROLE,
+            "privs": list(WRITE_PRIVILEGES),
+            "system": list(SYSTEM_SCHEMAS),
+        },
+    )
+    violations.extend(f"{MCP_RO_ROLE} has {priv} on {table}" for table, priv, _ in writes)
     return violations
 
 
 def _test_cleanup_violations(conn: sa.Connection) -> list[str]:
     held = conn.execute(
-        CLEANUP_HELD_PRIVILEGES,
+        HELD_PRIVILEGES,
         {
             "role": TEST_CLEANUP_ROLE,
             "privs": list(TABLE_PRIVILEGES),
