@@ -12,6 +12,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
+import dev_mcp_roles  # noqa: E402
 from dev_mcp_roles import assert_local, assert_local_server  # noqa: E402
 
 
@@ -26,6 +27,26 @@ def test_assert_local_accepts_loopback_and_compose_host(hostport):
 def test_assert_local_rejects_remote_or_proxied_host(hostport):
     with pytest.raises(SystemExit):
         assert_local(make_url(f"postgresql+psycopg2://u:p@{hostport}/biocirv_db"))
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["host=remote.example", "hostaddr=10.0.0.5", "service=prod", "port=5435", "HOST=remote.example"],
+)
+def test_assert_local_rejects_query_target_override(query):
+    with pytest.raises(SystemExit):
+        assert_local(make_url(f"postgresql+psycopg2://u:p@localhost:5432/biocirv_db?{query}"))
+
+
+def test_assert_local_allows_unrelated_query():
+    assert_local(make_url("postgresql+psycopg2://u:p@localhost:5432/biocirv_db?sslmode=disable"))
+
+
+def test_main_refuses_libpq_target_env(monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg2://u:p@localhost:5432/biocirv_db")
+    monkeypatch.setenv("PGSERVICE", "prod")
+    with pytest.raises(SystemExit, match="PGSERVICE"):
+        dev_mcp_roles.main()
 
 
 class _FakeConn:

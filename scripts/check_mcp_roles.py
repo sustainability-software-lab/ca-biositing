@@ -2,8 +2,9 @@
 
 biocirv_mcp_ro must be read-only with a statement timeout, read the data
 schemas, and write nothing. biocirv_test_cleanup may only SELECT and DELETE
-the auth tables and holds no other table privilege anywhere. Neither role may hold superuser, CREATEROLE, or CREATEDB, or
-be a member of Cloud SQL's cloudsqlsuperuser.
+the auth tables and holds no other table privilege anywhere. Neither role may
+hold superuser, CREATEROLE, or CREATEDB, be a member of Cloud SQL's
+cloudsqlsuperuser, or have CREATE on any non-system schema.
 
 Usage:
     DATABASE_URL=postgresql+psycopg2://... python scripts/check_mcp_roles.py
@@ -95,6 +96,21 @@ def _attribute_violations(conn: sa.Connection) -> list[str]:
     return violations
 
 
+def _schema_create_violations(conn: sa.Connection) -> list[str]:
+    rows = conn.execute(
+        sa.text(
+            "SELECT r.role, n.nspname FROM unnest(CAST(:roles AS text[])) AS r(role) "
+            "CROSS JOIN pg_namespace n "
+            "WHERE n.nspname <> ALL(:system) "
+            "AND n.nspname NOT LIKE 'pg\\_toast%' "
+            "AND has_schema_privilege(r.role, n.oid, 'CREATE') "
+            "ORDER BY 1, 2"
+        ),
+        {"roles": list(ROLES), "system": list(SYSTEM_SCHEMAS)},
+    )
+    return [f"{role} has CREATE on schema {schema}" for role, schema in rows]
+
+
 def _mcp_ro_violations(conn: sa.Connection) -> list[str]:
     violations = []
     config = conn.execute(
@@ -158,6 +174,7 @@ def _test_cleanup_violations(conn: sa.Connection) -> list[str]:
 def find_violations(conn: sa.Connection) -> list[str]:
     return (
         _attribute_violations(conn)
+        + _schema_create_violations(conn)
         + _mcp_ro_violations(conn)
         + _test_cleanup_violations(conn)
     )

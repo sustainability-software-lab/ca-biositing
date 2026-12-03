@@ -38,6 +38,11 @@ MCP_RO_SETTINGS = (
 
 
 def upgrade() -> None:
+    # db_reset used to grant ALL on schema public to PUBLIC, which let every
+    # role, including these two, create tables there. Trusted writers keep
+    # their explicit grants.
+    op.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
+
     for role in (MCP_RO_ROLE, TEST_CLEANUP_ROLE):
         op.execute(
             f"DO $$ BEGIN"
@@ -87,6 +92,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     # Roles are not dropped: Pulumi owns the Cloud SQL logins for them.
+    # PUBLIC CREATE on schema public is not re-granted: the prior state is
+    # unknown, and re-granting would reopen the hole.
     op.execute(f"REVOKE ALL ON {', '.join(CLEANUP_TABLES)} FROM {TEST_CLEANUP_ROLE}")
     op.execute(f"REVOKE ALL ON SCHEMA auth FROM {TEST_CLEANUP_ROLE}")
 

@@ -22,6 +22,9 @@ from sqlalchemy.engine import URL, make_url
 LOCAL_DATABASE = "biocirv_db"
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "db")
 PROXY_PORTS = (5434, 5435)
+# libpq lets these URL query parameters override the host, port, or database.
+TARGET_QUERY_KEYS = ("host", "hostaddr", "port", "service", "servicefile", "dbname", "options")
+TARGET_ENV_VARS = ("PGSERVICE", "PGHOST", "PGHOSTADDR", "PGSERVICEFILE")
 DEV_PASSWORDS = {
     "biocirv_mcp_ro": "biocirv_mcp_ro_dev",
     "biocirv_test_cleanup": "biocirv_test_cleanup_dev",
@@ -33,6 +36,11 @@ def assert_local(url: URL) -> None:
         raise SystemExit(
             f"Refusing to set dev passwords on {url.host}:{url.port}; "
             "this script only targets a local database"
+        )
+    overrides = sorted(k for k in url.query if k.lower() in TARGET_QUERY_KEYS)
+    if overrides:
+        raise SystemExit(
+            f"Refusing to set dev passwords: URL query overrides the target ({', '.join(overrides)})"
         )
 
 
@@ -65,6 +73,11 @@ def _database_url() -> str:
 
 
 def main() -> int:
+    target_env = [v for v in TARGET_ENV_VARS if os.environ.get(v)]
+    if target_env:
+        raise SystemExit(
+            f"Refusing to set dev passwords: {', '.join(target_env)} is set; unset it first"
+        )
     url = make_url(_database_url())
     assert_local(url)
 
