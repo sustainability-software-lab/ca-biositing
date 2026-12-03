@@ -269,7 +269,7 @@ Roll it out to staging first, then production.
 | `biocirv-<env>-mcp-google-client-{id,secret}`           | Pulumi (no version)     | Versions added by hand in step 4              |
 | `biocirv-<env>-ro-biocirv_mcp_ro`                       | Pulumi (Cloud SQL user) | Read-only MCP login                           |
 | `biocirv-staging-test-cleanup-biocirv_test_cleanup`     | Pulumi (staging only)   | Production gets a NOLOGIN role only           |
-| Roles `biocirv_mcp_ro`, `biocirv_test_cleanup` + grants | Alembic `0036`          | Checked in CI by `scripts/check_mcp_roles.py` |
+| Roles `biocirv_mcp_ro`, `biocirv_test_cleanup` + grants | Alembic `0037`          | Checked in CI by `scripts/check_mcp_roles.py` |
 
 The canonical MCP host is `mcp.calbioscape.org` in production and
 `mcp-staging.calbioscape.org` in staging. Each is a Cloud Run domain mapping to
@@ -298,7 +298,7 @@ For each environment (staging, then production):
    versions yet, and a revision that mounts an empty secret fails to start).
 2. **Deploy.** Merge (staging) or publish a release (production). CI runs
    `pulumi up`, which creates the secrets and Cloud SQL users; the migrate job
-   then applies `0036`.
+   then applies `0037`.
 3. **Verify.**
 
    ```bash
@@ -315,10 +315,10 @@ For each environment (staging, then production):
    ```
 
    `biocirv_mcp_ro` must show
-   `{default_transaction_read_only=on,statement_timeout=10s}`. If `0036` failed
+   `{default_transaction_read_only=on,statement_timeout=10s}`. If `0037` failed
    on `ALTER ROLE` (Cloud SQL requires ADMIN OPTION on the role; the whole
    migration rolls back), connect as `postgres` and either set the values
-   directly (`0036` skips settings that are already present):
+   directly (`0037` skips settings that are already present):
 
    ```sql
    ALTER ROLE biocirv_mcp_ro SET default_transaction_read_only = on;
@@ -349,7 +349,7 @@ For each environment (staging, then production):
    Then rerun `check_mcp_roles.py`.
 
    If `check_mcp_roles.py` reports `<role> has CREATE on schema public`,
-   migration `0036`'s `REVOKE CREATE ON SCHEMA public FROM PUBLIC` only warned
+   migration `0037`'s `REVOKE CREATE ON SCHEMA public FROM PUBLIC` only warned
    (biocirv_user neither owns schema `public` nor made the original grant).
    Connect as `postgres` and run:
 

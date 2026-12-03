@@ -1,6 +1,6 @@
 """Give the local MCP database roles LOGIN and dev passwords (#602).
 
-Migration 0036 creates biocirv_mcp_ro and biocirv_test_cleanup as NOLOGIN.
+Migration 0037 creates biocirv_mcp_ro and biocirv_test_cleanup as NOLOGIN.
 This script enables login on a local database only; it refuses any host other
 than localhost, 127.0.0.1, or the Compose service `db`, and the Cloud SQL proxy
 ports used for staging (5434) and production (5435). Because a Cloud SQL proxy
