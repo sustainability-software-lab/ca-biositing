@@ -80,6 +80,17 @@ def create_cloud_run_resources(
         '@/${POSTGRES_DB}?host=/cloudsql/${INSTANCE_CONNECTION_NAME}" '
     )
 
+    # Secrets are mounted at version "latest", so the first deploy must wait
+    # for these versions to exist.
+    webservice_opts = pulumi.ResourceOptions(
+        depends_on=[
+            *(depends_on or []),
+            secrets.portal_jwt_secret_version,
+            secrets.mcp_consent_key_version,
+            secrets.readonly_secret_versions[MCP_RO_USER],
+        ]
+    )
+
     # --- 5.2: FastAPI Webservice ---
     # Secrets are mounted as volumes (not value_source env vars) because the
     # GCP Cloud Run v2 API rejects the Terraform provider's serialization of
@@ -289,7 +300,7 @@ def create_cloud_run_resources(
                 percent=100,
             )
         ],
-        opts=run_opts,
+        opts=webservice_opts,
     )
 
     gcp.cloudrunv2.ServiceIamMember(

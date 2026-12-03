@@ -49,6 +49,9 @@ class SecretResources:
     readonly_users: dict = field(default_factory=dict)
     readonly_passwords: dict = field(default_factory=dict)
     readonly_secrets: dict = field(default_factory=dict)
+    readonly_secret_versions: dict[str, gcp.secretmanager.SecretVersion] = field(
+        default_factory=dict
+    )
     readonly_secret_iam_members: dict = field(default_factory=dict)
     postgres_password: random.RandomPassword = None
     postgres_user: gcp.sql.User = None
@@ -63,8 +66,10 @@ class SecretResources:
     oauth2_cookie_secret_sm: gcp.secretmanager.Secret = None
     portal_jwt_secret: random.RandomPassword = None
     portal_jwt_secret_sm: gcp.secretmanager.Secret = None
+    portal_jwt_secret_version: gcp.secretmanager.SecretVersion = None
     mcp_consent_key: random.RandomPassword = None
     mcp_consent_key_sm: gcp.secretmanager.Secret = None
+    mcp_consent_key_version: gcp.secretmanager.SecretVersion = None
     mcp_google_client_id_secret: gcp.secretmanager.Secret = None
     mcp_google_client_secret_secret: gcp.secretmanager.Secret = None
     test_cleanup_users: dict = field(default_factory=dict)
@@ -226,6 +231,7 @@ def create_secrets(
     readonly_users = {}
     readonly_passwords = {}
     readonly_secrets = {}
+    readonly_secret_versions = {}
 
     for username in READONLY_USERS:
         # Generate password for read-only user
@@ -263,7 +269,7 @@ def create_secrets(
         )
         readonly_secrets[username] = ro_secret
 
-        gcp.secretmanager.SecretVersion(
+        readonly_secret_versions[username] = gcp.secretmanager.SecretVersion(
             f"ro-password-version-{username}",
             secret=ro_secret.id,
             secret_data=ro_password.result,
@@ -434,7 +440,7 @@ def create_secrets(
         opts=secret_opts,
     )
 
-    gcp.secretmanager.SecretVersion(
+    portal_jwt_secret_version = gcp.secretmanager.SecretVersion(
         "portal-jwt-secret-version",
         secret=portal_jwt_secret_sm.id,
         secret_data=portal_jwt_secret.result,
@@ -454,7 +460,7 @@ def create_secrets(
         opts=secret_opts,
     )
 
-    gcp.secretmanager.SecretVersion(
+    mcp_consent_key_version = gcp.secretmanager.SecretVersion(
         "mcp-consent-signing-key-version",
         secret=mcp_consent_key_sm.id,
         secret_data=mcp_consent_key.result,
@@ -492,6 +498,7 @@ def create_secrets(
         readonly_users=readonly_users,
         readonly_passwords=readonly_passwords,
         readonly_secrets=readonly_secrets,
+        readonly_secret_versions=readonly_secret_versions,
         postgres_password=postgres_password,
         postgres_user=postgres_user,
         postgres_password_secret=postgres_password_secret,
@@ -505,8 +512,10 @@ def create_secrets(
         oauth2_cookie_secret_sm=oauth2_cookie_secret_sm,
         portal_jwt_secret=portal_jwt_secret,
         portal_jwt_secret_sm=portal_jwt_secret_sm,
+        portal_jwt_secret_version=portal_jwt_secret_version,
         mcp_consent_key=mcp_consent_key,
         mcp_consent_key_sm=mcp_consent_key_sm,
+        mcp_consent_key_version=mcp_consent_key_version,
         mcp_google_client_id_secret=mcp_google_client_id_secret,
         mcp_google_client_secret_secret=mcp_google_client_secret_secret,
         test_cleanup_users=test_cleanup_users,

@@ -230,6 +230,22 @@ def test_webservice_mcp_env(monkeypatch: pytest.MonkeyPatch) -> None:
     } <= mounted
 
 
+def test_webservice_depends_on_mcp_secret_versions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Webservice waits for the MCP secret versions it mounts as `latest`."""
+    recorder, _, _ = _create_cloud_run(monkeypatch, "staging")
+
+    depends_on = recorder.find("CloudRunService", "webservice")["opts"].depends_on
+    for name in (
+        "portal-jwt-secret-version",
+        "mcp-consent-signing-key-version",
+        "ro-password-version-biocirv_mcp_ro",
+    ):
+        version = recorder.find("SecretVersion", name)["instance"]
+        assert any(dep is version for dep in depends_on), name
+
+
 def _assert_mcp_urls(
     monkeypatch: pytest.MonkeyPatch, deploy_env: str, host: str
 ) -> None:

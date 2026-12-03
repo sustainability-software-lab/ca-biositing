@@ -2,7 +2,7 @@
 
 biocirv_mcp_ro must be read-only with a statement timeout, read the data
 schemas, and write nothing. biocirv_test_cleanup may only SELECT and DELETE
-the auth tables. Neither role may hold superuser, CREATEROLE, or CREATEDB, or
+the auth tables and holds no other table privilege anywhere. Neither role may hold superuser, CREATEROLE, or CREATEDB, or
 be a member of Cloud SQL's cloudsqlsuperuser.
 
 Usage:
@@ -21,10 +21,31 @@ TEST_CLEANUP_ROLE = "biocirv_test_cleanup"
 ROLES = (MCP_RO_ROLE, TEST_CLEANUP_ROLE)
 
 MCP_RO_SETTINGS = ("default_transaction_read_only=on", "statement_timeout=10s")
-MCP_RO_READ_SCHEMAS = ("ca_biositing", "data_portal")
-MCP_RO_NO_WRITE_SCHEMAS = ("public", "ca_biositing", "data_portal")
+MCP_RO_READ_SCHEMAS = ("ca_biositing", "data_portal", "biocirv_public")
+MCP_RO_NO_WRITE_SCHEMAS = ("public", "ca_biositing", "data_portal", "biocirv_public")
 CLEANUP_TABLES = ("auth.api_user", "auth.api_key")
 SYSTEM_SCHEMAS = ("pg_catalog", "information_schema")
+TABLE_PRIVILEGES = (
+    "SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER",
+)
+CLEANUP_REQUIRED_PRIVILEGES = ("SELECT", "DELETE")
+
+# Every table privilege biocirv_test_cleanup holds outside pg_catalog,
+# information_schema, and pg_toast*, flagging SELECT that PUBLIC also holds
+# (e.g. PostGIS's spatial_ref_sys), which is not a grant to this role.
+CLEANUP_HELD_PRIVILEGES = sa.text(
+    "SELECT n.nspname || '.' || c.relname, p.priv, "
+    "EXISTS (SELECT 1 FROM aclexplode(c.relacl) a "
+    "  WHERE a.grantee = 0 AND a.privilege_type = p.priv) "
+    "FROM pg_class c "
+    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+    "CROSS JOIN unnest(CAST(:privs AS text[])) AS p(priv) "
+    "WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') "
+    "AND n.nspname <> ALL(:system) "
+    "AND n.nspname NOT LIKE 'pg\\_toast%' "
+    "AND has_table_privilege(:role, c.oid, p.priv) "
+    "ORDER BY 1, 2"
+)
 
 TABLES_IN_SCHEMA = sa.text(
     "SELECT n.nspname || '.' || c.relname FROM pg_class c "
@@ -85,9 +106,20 @@ def _mcp_ro_violations(conn: sa.Connection) -> list[str]:
             violations.append(f"{MCP_RO_ROLE} rolconfig missing {setting} (has {config})")
 
     for schema in MCP_RO_READ_SCHEMAS:
-        tables = conn.execute(TABLES_IN_SCHEMA, {"schema": schema}).scalars().all()
-        if not any(_has_table_privilege(conn, MCP_RO_ROLE, t, "SELECT") for t in tables):
-            violations.append(f"{MCP_RO_ROLE} cannot SELECT any table in {schema}")
+        if not conn.execute(
+            sa.text("SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = :s)"),
+            {"s": schema},
+        ).scalar():
+            violations.append(f"read schema {schema} does not exist")
+            continue
+        if not conn.execute(
+            sa.text("SELECT has_schema_privilege(:role, :s, 'USAGE')"),
+            {"role": MCP_RO_ROLE, "s": schema},
+        ).scalar():
+            violations.append(f"{MCP_RO_ROLE} lacks USAGE on schema {schema}")
+        for table in conn.execute(TABLES_IN_SCHEMA, {"schema": schema}).scalars():
+            if not _has_table_privilege(conn, MCP_RO_ROLE, table, "SELECT"):
+                violations.append(f"{MCP_RO_ROLE} lacks SELECT on {table}")
 
     for schema in MCP_RO_NO_WRITE_SCHEMAS:
         for table in conn.execute(TABLES_IN_SCHEMA, {"schema": schema}).scalars():
@@ -98,31 +130,28 @@ def _mcp_ro_violations(conn: sa.Connection) -> list[str]:
 
 
 def _test_cleanup_violations(conn: sa.Connection) -> list[str]:
-    violations = []
-    for table in CLEANUP_TABLES:
-        for priv in ("SELECT", "DELETE"):
-            if not _has_table_privilege(conn, TEST_CLEANUP_ROLE, table, priv):
-                violations.append(f"{TEST_CLEANUP_ROLE} lacks {priv} on {table}")
-        for priv in ("INSERT", "UPDATE", "TRUNCATE"):
-            if _has_table_privilege(conn, TEST_CLEANUP_ROLE, table, priv):
-                violations.append(f"{TEST_CLEANUP_ROLE} has {priv} on {table}")
+    held = conn.execute(
+        CLEANUP_HELD_PRIVILEGES,
+        {
+            "role": TEST_CLEANUP_ROLE,
+            "privs": list(TABLE_PRIVILEGES),
+            "system": list(SYSTEM_SCHEMAS),
+        },
+    ).all()
+    held_set = {(table, priv) for table, priv, _ in held}
 
-    # Grants to PUBLIC (e.g. PostGIS's spatial_ref_sys) are not grants to this role.
-    readable = conn.execute(
-        sa.text(
-            "SELECT n.nspname || '.' || c.relname FROM pg_class c "
-            "JOIN pg_namespace n ON n.oid = c.relnamespace "
-            "WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') "
-            "AND n.nspname <> 'auth' AND n.nspname <> ALL(:system) "
-            "AND n.nspname NOT LIKE 'pg\\_toast%' "
-            "AND has_table_privilege(:role, c.oid, 'SELECT') "
-            "AND NOT EXISTS (SELECT 1 FROM aclexplode(c.relacl) a "
-            "  WHERE a.grantee = 0 AND a.privilege_type = 'SELECT') "
-            "ORDER BY 1"
-        ),
-        {"role": TEST_CLEANUP_ROLE, "system": list(SYSTEM_SCHEMAS)},
-    ).scalars()
-    violations.extend(f"{TEST_CLEANUP_ROLE} can SELECT {t}" for t in readable)
+    violations = [
+        f"{TEST_CLEANUP_ROLE} lacks {priv} on {table}"
+        for table in CLEANUP_TABLES
+        for priv in CLEANUP_REQUIRED_PRIVILEGES
+        if (table, priv) not in held_set
+    ]
+    for table, priv, public_holds in held:
+        if table in CLEANUP_TABLES and priv in CLEANUP_REQUIRED_PRIVILEGES:
+            continue
+        if priv == "SELECT" and public_holds:
+            continue
+        violations.append(f"{TEST_CLEANUP_ROLE} has {priv} on {table}")
     return violations
 
 

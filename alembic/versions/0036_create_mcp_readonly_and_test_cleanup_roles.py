@@ -5,8 +5,9 @@ Revises: 0035
 Create Date: 2026-12-02
 
 biocirv_mcp_ro mirrors biocirv_readonly (SELECT on public, ca_biositing,
-data_portal, plus default privileges) with no access to the auth schema, and is
-pinned to read-only transactions with a 10s statement timeout.
+data_portal, biocirv_public, plus default privileges) with no access to the
+auth schema, and is pinned to read-only transactions with a 10s statement
+timeout.
 biocirv_test_cleanup may only SELECT and DELETE the auth tables.
 
 Pulumi creates the Cloud SQL logins; this migration creates NOLOGIN roles only
@@ -26,7 +27,7 @@ depends_on: Union[str, Sequence[str], None] = None
 
 MCP_RO_ROLE = "biocirv_mcp_ro"
 TEST_CLEANUP_ROLE = "biocirv_test_cleanup"
-READ_SCHEMAS = ("public", "ca_biositing", "data_portal")
+READ_SCHEMAS = ("public", "ca_biositing", "data_portal", "biocirv_public")
 DEFAULT_PRIVILEGE_OWNERS = ("biocirv_user", "postgres")
 CLEANUP_TABLES = ("auth.api_user", "auth.api_key")
 # (rolconfig entry, ALTER ROLE ... SET clause); the clause is inside EXECUTE '...'.
