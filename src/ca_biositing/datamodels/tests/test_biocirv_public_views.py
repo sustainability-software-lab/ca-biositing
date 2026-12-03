@@ -1242,3 +1242,37 @@ def test_migration_0031_is_scoped_exclusively_to_biocirv_public():
         assert f"'{resource_name}'" in content
     assert "mv_biomass_search" not in content
     assert "analysis_data_view" not in content
+
+
+def test_mv_parameters_descriptions_are_self_contained_and_emdash_free():
+    """Verify public parameter definitions are standalone and free of em-dashes."""
+    all_descriptions = [
+        *CURATED_PARAMETER_DESCRIPTIONS.values(),
+        CURATED_ICP_ELEMENTS_DESCRIPTION,
+    ]
+    for desc in all_descriptions:
+        assert "\u2014" not in desc, f"Unexpected em-dash in description: {desc}"
+        lower = desc.lower()
+        assert "cited proximate protocol" not in lower
+        assert "in this workflow" not in lower
+        assert "that specific method" not in lower
+
+
+def test_migration_0036_updates_mv_parameters_descriptions():
+    """Verify migration 0036 is scoped to biocirv_public with self-contained descriptions."""
+    repo_root = Path(__file__).resolve().parents[4]
+    migration_path = (
+        repo_root
+        / "alembic"
+        / "versions"
+        / "0036_update_biocirv_public_mv_parameters_descriptions_to_be_self_contained.py"
+    )
+    content = migration_path.read_text(encoding="utf-8")
+
+    assert "CREATE MATERIALIZED VIEW biocirv_public.mv_parameters AS" in content
+    assert "cited proximate protocol" not in content
+    assert "\u2014" not in content
+    assert "high-performance liquid chromatography (HPLC)" in content
+    assert "inductively coupled plasma optical emission spectroscopy (ICP-OES)" in content
+    assert "mv_biomass_search" not in content
+    assert "analysis_data_view" not in content
