@@ -378,10 +378,9 @@ For each environment (staging, then production):
 6. **Seed admin.** Run
    `DEPLOY_ENV=<env> pixi run -e deployment cloud-seed-admin` and confirm
    `SELECT username, email FROM auth.api_user WHERE username = 'admin'` shows
-   `ADMIN_EMAIL`. The script skips an existing admin, so if the row predates
-   this PR set the email directly as `biocirv_user` (not the test-cleanup role,
-   which cannot update):
-   `UPDATE auth.api_user SET email = '<ADMIN_EMAIL>' WHERE username = 'admin';`
+   `ADMIN_EMAIL` (normalized: trimmed and lowercased). If the admin row predates
+   this PR, the same job fills in `ADMIN_EMAIL` only when the admin has no
+   email; an existing email is kept and no other field is changed.
 
 ---
 
@@ -957,8 +956,9 @@ gcloud run jobs execute biocirv-staging-seed-admin --region=us-west1 --wait
 ```
 
 This is **idempotent** — if the admin user already exists, the script exits
-successfully without changes. The admin password is read from Secret Manager
-(`biocirv-<env>-admin-password`).
+successfully without creating a user. The only change it makes to an existing
+user is filling in `ADMIN_EMAIL` on an admin that has no email. The admin
+password is read from Secret Manager (`biocirv-<env>-admin-password`).
 
 > **Note:** Admin seeding is intentionally a manual process for both staging and
 > production. It is not part of the CI/CD pipeline.
