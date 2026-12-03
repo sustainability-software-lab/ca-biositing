@@ -56,7 +56,7 @@ jobs:
 
       - name: Preview infrastructure changes
         env:
-          ADMIN_EMAIL: ${{ vars.ADMIN_EMAIL }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           MCP_GOOGLE_OAUTH_CONFIGURED: ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED }}
         run: pixi run -e deployment cloud-plan-direct
 
@@ -126,7 +126,7 @@ jobs:
       - name: Deploy infrastructure
         env:
           IMAGE_TAG: ${{ needs.image-tag.outputs.image_tag }}
-          ADMIN_EMAIL: ${{ vars.ADMIN_EMAIL }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           MCP_GOOGLE_OAUTH_CONFIGURED: ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED }}
         run: pixi run -e deployment cloud-deploy-direct
 

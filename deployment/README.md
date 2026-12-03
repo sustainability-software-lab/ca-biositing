@@ -280,21 +280,22 @@ Pulumi — the same way as the six existing `calbioscape.org` mappings
 `DEPLOY_ENV=<env> pixi run -e deployment cloud-outputs-direct` shows the value
 in use.
 
-> **Before merging:** set `ADMIN_EMAIL` as a repository-level Actions variable
-> (Settings → Secrets and variables → Actions → Variables), optionally
-> overridden per environment. `pulumi_program()` raises if it is empty, so the
-> preview and deploy jobs of both `deploy-staging.yml` and
-> `deploy-production.yml` fail without it; the preview jobs have no GitHub
-> environment and need the repository-level value. Leave
-> `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 4. Local `cloud-plan` and
+> **Before merging:** set `ADMIN_EMAIL` as a repository-level Actions secret
+> (Settings → Secrets and variables → Actions → Secrets), optionally overridden
+> per environment. The secret only masks it in Actions logs; the value is still
+> visible on the seed-admin job's env, in Pulumi state, and in `auth.api_user`.
+> `pulumi_program()` raises if it is empty, so the preview and deploy jobs of
+> both `deploy-staging.yml` and `deploy-production.yml` fail without it; the
+> preview jobs have no GitHub environment and need the repository-level value.
+> Leave `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 4. Local `cloud-plan` and
 > `cloud-deploy` runs (and their `-direct` variants) also need `ADMIN_EMAIL`
 > exported in your shell.
 
 For each environment (staging, then production):
 
-1. **Variables.** Set `ADMIN_EMAIL`; leave `MCP_GOOGLE_OAUTH_CONFIGURED` unset
-   (the MCP Google secrets have no versions yet, and a revision that mounts an
-   empty secret fails to start).
+1. **Secret and variables.** Set the `ADMIN_EMAIL` secret; leave the
+   `MCP_GOOGLE_OAUTH_CONFIGURED` variable unset (the MCP Google secrets have no
+   versions yet, and a revision that mounts an empty secret fails to start).
 2. **Deploy.** Merge (staging) or publish a release (production). CI runs
    `pulumi up`, which creates the secrets and Cloud SQL users; the migrate job
    then applies `0036`.
