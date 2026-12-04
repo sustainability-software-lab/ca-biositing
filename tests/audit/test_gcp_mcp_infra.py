@@ -341,3 +341,23 @@ def test_pulumi_program_requires_admin_email(monkeypatch: pytest.MonkeyPatch) ->
     with pytest.raises(ValueError, match="ADMIN_EMAIL"):
         deploy_mod.pulumi_program()
     assert enabled == []
+
+
+@pytest.mark.parametrize("deploy_env", ["staging", "production"])
+def test_migration_job_runs_role_checks_after_upgrade(
+    monkeypatch: pytest.MonkeyPatch, deploy_env: str
+) -> None:
+    """The migrate job fails if either role check fails after `alembic upgrade head`."""
+    recorder, _, _ = _create_cloud_run(monkeypatch, deploy_env)
+
+    container = recorder.find("CloudRunJob", "migration-job")["template"].template.containers[0]
+    command = str(container.args[2])
+    upgrade = command.index("alembic upgrade head")
+    url = command.index(
+        "export DATABASE_URL=postgresql+psycopg2://${DB_USER}:${DB_PASS}"
+        "@/${POSTGRES_DB}?host=/cloudsql/${INSTANCE_CONNECTION_NAME}"
+    )
+    auth_check = command.index("&& python scripts/check_readonly_auth_grants.py")
+    roles_check = command.index("&& python scripts/check_mcp_roles.py")
+    assert upgrade < url < auth_check < roles_check
+    assert ("--production" in command) == (deploy_env == "production")

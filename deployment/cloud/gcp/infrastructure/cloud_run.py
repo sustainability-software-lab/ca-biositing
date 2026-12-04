@@ -325,10 +325,17 @@ def create_cloud_run_resources(
                 containers=[
                     gcp.cloudrunv2.JobTemplateTemplateContainerArgs(
                         image=PIPELINE_IMAGE,
+                        # The role checks fail the job, and so the deploy,
+                        # before services are updated.
                         args=[
                             "sh", "-c",
                             "export DB_PASS=$(cat /secrets/db-password/value) "
-                            "&& exec alembic upgrade head",
+                            "&& alembic upgrade head "
+                            "&& export DATABASE_URL=postgresql+psycopg2://${DB_USER}:${DB_PASS}"
+                            "@/${POSTGRES_DB}?host=/cloudsql/${INSTANCE_CONNECTION_NAME} "
+                            "&& python scripts/check_readonly_auth_grants.py "
+                            "&& python scripts/check_mcp_roles.py"
+                            + (" --production" if STACK_NAME == "production" else ""),
                         ],
                         resources=gcp.cloudrunv2.JobTemplateTemplateContainerResourcesArgs(
                             limits={"cpu": "1", "memory": "512Mi"},
