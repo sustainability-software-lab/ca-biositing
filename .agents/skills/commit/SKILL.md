@@ -79,6 +79,16 @@ An AI agent MUST NOT add a `Signed-off-by:` trailer; only a human can certify
 the Developer Certificate of Origin. A human who signs the commit adds their own
 with `git commit -s` after reviewing every line.
 
+### Enforcement
+
+The `check-ai-trailers` hook runs at git's `commit-msg` stage and rejects the
+commit when a `Co-Authored-By:` or `Signed-off-by:` trailer names an AI tool or
+model, or when an `Assisted-by:` trailer is malformed. If it fires, fix the
+trailer — do not reach for `--no-verify`. If it misfires on a human whose name
+matches an AI pattern, add their full trailer value to
+`.pre-commit-hooks/ai-trailer-allowlist.txt`. See
+[code-quality.md](../../rules/code-quality.md).
+
 ## Conventional Commit Types
 
 | Type       | When to use                                             |
@@ -103,7 +113,8 @@ with `git commit -s` after reviewing every line.
 - Never amend unless explicitly asked
 - On an AI-assisted commit, add an `Assisted-by: <harness>:<model>` trailer as
   shown in [AI Attribution](#ai-attribution); never `Co-Authored-By:` for a
-  tool, and never `Signed-off-by:` from an agent
+  tool, and never `Signed-off-by:` from an agent — the `check-ai-trailers`
+  commit-msg hook rejects both
 - An `ai-assisted` label on the PR is an accepted companion or alternative — the
   workflow takes a label and/or a trailer
 - NEVER add "Generated with" or similar marketing lines. This is attribution,
