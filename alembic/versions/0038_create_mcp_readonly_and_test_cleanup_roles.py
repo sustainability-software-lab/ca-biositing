@@ -69,8 +69,10 @@ def _object_schemas() -> list[str]:
 
 def upgrade() -> None:
     # db_reset used to grant ALL on schema public to PUBLIC, which let every
-    # role, including these two, create tables there. Trusted writers keep
-    # their explicit grants.
+    # role, including these two, create tables there. Grant the migration
+    # role its own USAGE and CREATE first so later migrations never depend on
+    # the PUBLIC grant (a no-op if it already owns public or holds them).
+    op.execute("GRANT USAGE, CREATE ON SCHEMA public TO CURRENT_USER")
     op.execute("REVOKE CREATE ON SCHEMA public FROM PUBLIC")
 
     for role in (MCP_RO_ROLE, TEST_CLEANUP_ROLE):

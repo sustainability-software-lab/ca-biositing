@@ -379,9 +379,11 @@ For each environment (staging, then production):
    If `check_mcp_roles.py` reports `<role> has CREATE on schema public`,
    migration `0038`'s `REVOKE CREATE ON SCHEMA public FROM PUBLIC` only warned
    (biocirv_user neither owns schema `public` nor made the original grant).
-   Connect as `postgres` and run:
+   Connect as `postgres` and run (the first line keeps `biocirv_user`, which
+   runs migrations, able to create objects in `public` once PUBLIC loses it):
 
    ```sql
+   GRANT USAGE, CREATE ON SCHEMA public TO biocirv_user;
    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
    ```
 
