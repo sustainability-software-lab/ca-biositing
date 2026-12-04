@@ -318,15 +318,24 @@ For each environment (staging, then production):
    environment-scoped `MCP_GOOGLE_OAUTH_CONFIGURED` variable unset (the MCP
    Google secrets have no versions yet, and a revision that mounts an empty
    secret fails to start).
-2. **Deploy.** Merge (staging) or publish a release (production). CI runs
-   `pulumi up`, which creates the secrets and Cloud SQL users; the migrate job
-   then applies `0038`.
+2. **Deploy.** Merge (staging) or publish a release (production). CI deploys in
+   two phases. Phase 1 (`cloud-deploy-infra-direct`) runs `pulumi up` for
+   everything except the webservice, which creates the secrets and Cloud SQL
+   users; the migrate job then applies `0038`. Phase 2 (`cloud-deploy-direct`,
+   in the `update-services` job) applies the webservice template, with its MCP
+   env vars and secret mounts, and then the revisions are forced.
 3. **Verify.** The migrate job runs `scripts/check_readonly_auth_grants.py` and
    `scripts/check_mcp_roles.py` (with `--production` in production) right after
    `alembic upgrade head`. If either check fails, the job fails and the deploy
-   stops before the services are updated. Read the job's logs for the
-   violations, apply the matching `postgres` fallback below, then rerun the
-   workflow or `DEPLOY_ENV=<env> pixi run -e deployment cloud-migrate-ci`.
+   stops before phase 2, so the webservice stays on its previous revision. Read
+   the job's logs for the violations, apply the matching `postgres` fallback
+   below, then rerun the workflow or
+   `DEPLOY_ENV=<env> pixi run -e deployment cloud-migrate-ci` followed by
+   `DEPLOY_ENV=<env> pixi run -e deployment cloud-deploy-direct`.
+
+   To deploy by hand, run the same order: `cloud-deploy-infra-direct`, then
+   `cloud-migrate-ci`, then `cloud-deploy-direct`. When no migration is pending,
+   `cloud-deploy-direct` alone is enough.
 
    ```bash
    gcloud secrets list --filter='name~mcp|portal-jwt|test-cleanup'
@@ -831,12 +840,17 @@ The `deploy-staging.yml` workflow runs these steps sequentially:
 
 1. **Build images** — submits a Cloud Build that tags images with both `:latest`
    and the short commit SHA (e.g., `:abc1234`)
-2. **Deploy infrastructure** — runs Pulumi to update Cloud Run services, Cloud
-   SQL, and other GCP resources with the SHA-tagged images
+2. **Deploy infrastructure (excluding webservice)** — runs Pulumi
+   (`cloud-deploy-infra-direct`) to update Cloud Run services, Cloud SQL, and
+   other GCP resources with the SHA-tagged images, except the webservice and its
+   public-access IAM binding
 3. **Run migrations** — updates the migration Cloud Run job to the new image and
-   executes `alembic upgrade head`
-4. **Update services** — forces new Cloud Run revisions for the worker and
-   webservice to pick up the latest images
+   executes `alembic upgrade head`, then the role checks
+4. **Update services** — applies the webservice template with Pulumi
+   (`cloud-deploy-direct`), then forces new Cloud Run revisions for the worker
+   and webservice to pick up the latest images. A failed migration or role check
+   stops the deploy before this step, leaving the webservice on its previous
+   revision.
 
 ### Authentication
 
@@ -847,14 +861,15 @@ GitHub secrets. The WIF pool is scoped to the
 
 ### CI vs Local Tasks
 
-| Purpose         | Local (macOS, Docker) | CI / Linux (direct)     |
-| --------------- | --------------------- | ----------------------- |
-| Deploy infra    | `cloud-deploy`        | `cloud-deploy-direct`   |
-| Preview infra   | `cloud-plan`          | `cloud-plan-direct`     |
-| Refresh state   | `cloud-refresh`       | `cloud-refresh-direct`  |
-| Show outputs    | `cloud-outputs`       | `cloud-outputs-direct`  |
-| Run migrations  | `cloud-migrate`       | `cloud-migrate-ci`      |
-| Update services | (manual gcloud)       | `cloud-update-services` |
+| Purpose                        | Local (macOS, Docker) | CI / Linux (direct)         |
+| ------------------------------ | --------------------- | --------------------------- |
+| Deploy infra                   | `cloud-deploy`        | `cloud-deploy-direct`       |
+| Deploy infra except webservice | —                     | `cloud-deploy-infra-direct` |
+| Preview infra                  | `cloud-plan`          | `cloud-plan-direct`         |
+| Refresh state                  | `cloud-refresh`       | `cloud-refresh-direct`      |
+| Show outputs                   | `cloud-outputs`       | `cloud-outputs-direct`      |
+| Run migrations                 | `cloud-migrate`       | `cloud-migrate-ci`          |
+| Update services                | (manual gcloud)       | `cloud-update-services`     |
 
 All CI tasks read `IMAGE_TAG` from the environment (defaults to `latest`).
 

@@ -325,8 +325,9 @@ def create_cloud_run_resources(
                 containers=[
                     gcp.cloudrunv2.JobTemplateTemplateContainerArgs(
                         image=PIPELINE_IMAGE,
-                        # The role checks fail the job, and so the deploy,
-                        # before services are updated.
+                        # The role checks fail the job, and so the deploy.
+                        # The webservice template is applied (cloud-deploy-direct)
+                        # only after this job succeeds.
                         args=[
                             "sh", "-c",
                             "export DB_PASS=$(cat /secrets/db-password/value) "

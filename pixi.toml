@@ -475,6 +475,11 @@ cmd = "python deployment/cloud/gcp/infrastructure/deploy.py up"
 env = { PULUMI_CONFIG_PASSPHRASE = "" }
 description = "Deploy infrastructure via Pulumi (direct, no Docker). Set DEPLOY_ENV for target environment. For Linux/CI use."
 
+[feature.cloud.tasks.cloud-deploy-infra-direct]
+cmd = "python deployment/cloud/gcp/infrastructure/deploy.py up-infra"
+env = { PULUMI_CONFIG_PASSPHRASE = "" }
+description = "Deploy infrastructure except the webservice via Pulumi (direct, no Docker). Run migrations, then cloud-deploy-direct. Set DEPLOY_ENV for target environment. For Linux/CI use."
+
 [feature.cloud.tasks.cloud-plan-direct]
 cmd = "python deployment/cloud/gcp/infrastructure/deploy.py preview"
 env = { PULUMI_CONFIG_PASSPHRASE = "" }
