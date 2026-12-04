@@ -21,7 +21,7 @@ Automation for checks, package publishing, container builds, cloud deploys, ETL 
 | migrations.yml | workflow_dispatch, pull_request, push | py312: alembic upgrade head, alembic check, alembic downgrade base |
 | cd.yml | workflow_dispatch, pull_request and push (path-filtered to the three packages), release published | builds three packages; publishes to TestPyPI and PyPI |
 | docker-build.yml | push to main, release, pull_request | buildx build and push for the service images |
-| deploy-staging.yml | pull_request (preview), workflow_run of Docker build on main, workflow_dispatch | preview with cloud-plan-direct; deploy with cloud-deploy-direct, cloud-migrate-ci, cloud-update-services and validate-deployment.sh (environment staging) |
+| deploy-staging.yml | pull_request (preview), workflow_run of Docker build on main, workflow_dispatch | preview with cloud-plan-direct; deploy with cloud-deploy-infra-direct, cloud-migrate-ci, then cloud-deploy-direct and cloud-update-services, and validate-deployment.sh (environment staging) |
 | deploy-production.yml | workflow_run of Docker build (main, v*), push to main, workflow_dispatch | same chain, environment production |
 | trigger-etl.yml (name Trigger Staging ETL) and trigger-etl-production.yml (name Trigger Production ETL) | workflow_run of the deploy workflows on main, workflow_dispatch | check-etl-changes job, then cloud-trigger-etl if ETL files changed |
 | dashboard-artifacts.yml (name Build & Export BioCirV Dashboards & Drift Audit) | workflow_dispatch, schedule Mondays 09:00 UTC, push to main and pull_request on path filters, workflow_run of both ETL triggers | builds dashboards and drift report, publishes to GCS staging bucket (see architecture/ci-dashboard-artifacts-publisher) |

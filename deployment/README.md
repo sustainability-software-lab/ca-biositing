@@ -330,12 +330,16 @@ For each environment (staging, then production):
    stops before phase 2, so the webservice stays on its previous revision. Read
    the job's logs for the violations, apply the matching `postgres` fallback
    below, then rerun the workflow or
-   `DEPLOY_ENV=<env> pixi run -e deployment cloud-migrate-ci` followed by
-   `DEPLOY_ENV=<env> pixi run -e deployment cloud-deploy-direct`.
+   `DEPLOY_ENV=<env> IMAGE_TAG=<tag> pixi run -e deployment cloud-migrate-ci`
+   followed by
+   `DEPLOY_ENV=<env> IMAGE_TAG=<tag> pixi run -e deployment cloud-deploy-direct`
+   (with `ADMIN_EMAIL` exported). Use the image tag of the run you are
+   recovering; without it every template falls back to `:latest`.
 
-   To deploy by hand, run the same order: `cloud-deploy-infra-direct`, then
-   `cloud-migrate-ci`, then `cloud-deploy-direct`. When no migration is pending,
-   `cloud-deploy-direct` alone is enough.
+   To deploy by hand, run the same order with the same `IMAGE_TAG`:
+   `cloud-deploy-infra-direct`, then `cloud-migrate-ci`, then
+   `cloud-deploy-direct`. When no migration is pending, `cloud-deploy-direct`
+   alone is enough.
 
    ```bash
    gcloud secrets list --filter='name~mcp|portal-jwt|test-cleanup'
