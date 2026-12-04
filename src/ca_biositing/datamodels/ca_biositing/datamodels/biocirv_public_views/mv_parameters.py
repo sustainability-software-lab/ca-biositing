@@ -25,18 +25,17 @@ from sqlalchemy import and_, case, func, literal, select
 
 from ._base_observations import mv_analytical_observations
 
-# Curated Stage 1 parameter definitions for the BioCirV Living Dataset data dictionary.
+# Stage 1 parameter definitions for the BioCirV Analytical Dataset data dictionary.
 CURATED_PARAMETER_DESCRIPTIONS: dict[str, str] = {
     "moisture": (
         "The proportion of the sample that is water, determined from the mass lost "
-        "during oven drying. Moisture is important because it affects sample weight "
-        "and is used to express other results on a dry-mass basis."
+        "during oven drying. Moisture affects sample weight and is used to express "
+        "other results on a dry-mass basis."
     ),
     "total solids": (
         "The portion of the original sample remaining after moisture is removed by "
-        "drying; it represents the sample's dry matter. Inferred from the drying "
-        "measurement: total solids are generally the complement of moisture when "
-        "both are reported as percentages of the original sample."
+        "drying, representing the sample's dry matter. Total solids are the complement "
+        "of moisture when both are reported as percentages of the original sample."
     ),
     "ash": (
         "The non-combustible inorganic residue remaining after the sample is heated "
@@ -44,48 +43,46 @@ CURATED_PARAMETER_DESCRIPTIONS: dict[str, str] = {
         "rather than organic biomass."
     ),
     "volatile solids": (
-        "The fraction of sample mass that is lost when heated at high temperature, "
-        "reflecting material that volatilizes or decomposes under the test "
-        "conditions. In the cited proximate protocol this is termed volatile matter "
-        "and is measured using a 950 °C heating step; it should therefore be "
-        "interpreted in the context of that specific method."
+        "The fraction of sample mass lost when heated at high temperature (950 °C in "
+        "an inert or oxygen-limited environment), reflecting organic and inorganic "
+        "components that volatilize or decompose under heating. Also referred to as "
+        "volatile matter."
     ),
     "glucose": (
-        "The concentration of the free glucose monomer measured in the liquid "
-        "hydrolysate by HPLC after acid hydrolysis. It indicates glucose released "
-        "from carbohydrate polymers in the biomass."
+        "The concentration of free glucose monomer measured in the liquid hydrolysate "
+        "by high-performance liquid chromatography (HPLC) after acid hydrolysis, "
+        "indicating glucose released from carbohydrate polymers in the biomass."
     ),
     "glucan": (
-        "The estimated amount of glucose-containing structural polysaccharide in "
-        "the original biomass, principally cellulose. It is calculated from "
-        "measured glucose after hydrolysis, with appropriate conversion and "
-        "recovery corrections."
+        "The estimated amount of glucose-containing structural polysaccharide in the "
+        "original biomass, principally cellulose, calculated from measured glucose "
+        "after acid hydrolysis with standard conversion and recovery corrections."
     ),
     "xylose": (
-        "The concentration of the free xylose monomer measured in the liquid "
-        "hydrolysate by HPLC after acid hydrolysis. It indicates xylose released "
-        "from hemicellulose-derived carbohydrates."
+        "The concentration of free xylose monomer measured in the liquid hydrolysate "
+        "by high-performance liquid chromatography (HPLC) after acid hydrolysis, "
+        "indicating xylose released from hemicellulose-derived carbohydrates."
     ),
     "xylan": (
-        "The estimated amount of xylose-containing structural polysaccharide in "
-        "the original biomass, commonly a major hemicellulose component. It is "
-        "calculated from measured xylose after hydrolysis, with appropriate "
-        "conversion and recovery corrections."
+        "The estimated amount of xylose-containing structural polysaccharide in the "
+        "original biomass (a major component of hemicellulose), calculated from "
+        "measured xylose after acid hydrolysis with standard conversion and recovery "
+        "corrections."
     ),
     "lignin": (
-        "The non-carbohydrate, aromatic structural material in plant biomass that "
-        "contributes rigidity and resistance to degradation. In this workflow, "
-        "lignin reflects acid-insoluble material retained after hydrolysis, "
-        "corrected for residual ash, together with acid-soluble lignin measured in "
-        "the hydrolysate."
+        "The non-carbohydrate, aromatic structural polymer in plant biomass that "
+        "provides rigidity and resistance to degradation. Reported values represent "
+        "total lignin, combining acid-insoluble residue retained after acid hydrolysis "
+        "(corrected for residual ash) and acid-soluble lignin measured in the "
+        "hydrolysate."
     ),
 }
 
 CURATED_ICP_ELEMENTS_DESCRIPTION = (
-    "Individual elemental concentrations—such as mineral nutrients or metals—"
-    "measured after ash is digested in nitric acid and analyzed by ICP-OES. "
-    "Together, these results describe the inorganic elemental composition of the "
-    "biomass ash or other prepared sample."
+    "Individual elemental concentrations (such as mineral nutrients and metals) "
+    "measured by inductively coupled plasma optical emission spectroscopy (ICP-OES) "
+    "after digesting the sample ash in nitric acid. Together, these values describe "
+    "the inorganic elemental composition of the biomass."
 )
 
 _obs = mv_analytical_observations.subquery("obs_for_parameters")

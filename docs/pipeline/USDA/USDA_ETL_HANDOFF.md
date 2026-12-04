@@ -193,6 +193,7 @@ pixi run rebuild-services
 
 - **commodity_code field naming**: Consider renaming `commodity_code` to
   `commodity_id` for clarity
+
   - Currently requires casting
     (`commodity_code::text = usda_commodity.usda_code`)
   - **Risk**: HIGH - Would break existing queries across many scripts

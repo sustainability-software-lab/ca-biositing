@@ -50,4 +50,4 @@ Each analytical view imports the helpers it needs from `common.py` (`biocirv_pub
 - c0f0b62 (PR #431): alfalfa, almond exclusions.
 - d4f6b33 (PR #472, 2026-09-02): jaguar provider excluded (migration 0022).
 - 85373ad (PR #492, closes #476/#480, 2026-10-08): centralization and baseline funnel snapshot.
-- 2026-12-02 (`feat/global-icp-cutoff-and-rsd-filter`, migration 0036): excluded `icp27kh`, enforced global Aim 1 + Aim 2 replicate-set RSD > 20% with ICP/XRF 100 ppm trace floor and linked-parameter proximate/compositional cascades, and coalesced `lignin+` into `lignin` everywhere.
+- 2026-12-02 (`feat/global-icp-cutoff-and-rsd-filter`, migration 0037): excluded `icp27kh`, enforced global Aim 1 + Aim 2 replicate-set RSD > 20% with ICP/XRF 100 ppm trace floor and linked-parameter proximate/compositional cascades, and coalesced `lignin+` into `lignin` everywhere.
