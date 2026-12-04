@@ -40,17 +40,23 @@ from ca_biositing.datamodels.data_portal_views.common import (
     PROXIMATE_SUM_MAX,
     PROXIMATE_SUM_MIN,
     get_etl_load_date_filter,
+    get_experiment_filter,
     get_icp_filter,
+    get_linked_parameter_rsd_cascade_subquery,
+    get_linked_parameter_rsd_pass_clause,
     get_provider_filter,
     get_qc_status_filter,
+    get_replicate_rsd_stats_subquery,
     get_resource_filter,
     get_sum_constraints_subquery,
+    normalize_parameter_name_expr,
 )
 from ca_biositing.datamodels.models.aim1_records import (
     CompositionalRecord,
     IcpRecord,
     ProximateRecord,
 )
+from ca_biositing.datamodels.models.experiment_equipment.experiment import Experiment
 from ca_biositing.datamodels.models.field_sampling.field_sample import FieldSample
 from ca_biositing.datamodels.models.general_analysis.observation import Observation
 from ca_biositing.datamodels.models.methods_parameters_units.method import Method
@@ -145,6 +151,7 @@ _where_clauses = [
     _matched_record_pk.is_not(None),
     get_resource_filter(Resource),
     get_provider_filter(Provider),
+    get_experiment_filter(Experiment),
     get_qc_status_filter(_matched_qc_pass),
     get_etl_load_date_filter(_matched_created_at),
     get_icp_filter(_analysis_type_expr, _value_unit.name, Observation.value),
@@ -164,11 +171,14 @@ _obs_base = (
         Resource.id.label("resource_id"),
         func.lower(func.trim(Resource.name)).label("resource_name"),
         PrimaryAgProduct.name.label("primary_ag_product"),
+        _matched_prepared_sample_id.label("prepared_sample_id"),
         PreparedSample.name.label("prepared_sample_name"),
         PreparationMethod.name.label("prep_method_name"),
         FieldSample.name.label("field_sample_name"),
         Provider.codename.label("provider_codename"),
-        Parameter.name.label("parameter_name"),
+        normalize_parameter_name_expr(Parameter.name, map_ash_to_ash_solids=False).label(
+            "parameter_name"
+        ),
         Parameter.description.label("parameter_description"),
         Observation.value.label("value"),
         _value_unit.name.label("unit_name"),
@@ -201,6 +211,7 @@ _obs_base = (
             func.lower(Observation.record_type).in_(ICP_TYPES),
         ),
     )
+    .outerjoin(Experiment, Experiment.id == _matched_experiment_id)
     .outerjoin(PreparedSample, PreparedSample.id == _matched_prepared_sample_id)
     .outerjoin(PreparationMethod, PreparationMethod.id == PreparedSample.prep_method_id)
     .outerjoin(FieldSample, FieldSample.id == PreparedSample.field_sample_id)
@@ -209,7 +220,7 @@ _obs_base = (
     .outerjoin(PrimaryAgProduct, PrimaryAgProduct.id == Resource.primary_ag_product_id)
     .outerjoin(Method, Method.id == _matched_method_id)
     .where(and_(*_where_clauses))
-).subquery("biocirv_obs_base")
+).cte("biocirv_obs_base")
 
 _qc_stats = get_sum_constraints_subquery(
     select(
@@ -222,6 +233,31 @@ _qc_stats = get_sum_constraints_subquery(
         ).label("parameter_name"),
         _obs_base.c.value,
     ).subquery("biocirv_obs_measurements")
+)
+
+_rsd_stats = get_replicate_rsd_stats_subquery(
+    _obs_base,
+    group_col_names=(
+        "resource_id",
+        "prepared_sample_id",
+        "experiment_id",
+        "analysis_type",
+        "parameter_name",
+        "unit_name",
+    ),
+    analysis_type_col_name="analysis_type",
+    unit_col_name="unit_name",
+    subquery_name="biocirv_rsd_stats",
+    use_cte=True,
+)
+
+_rsd_cascade = get_linked_parameter_rsd_cascade_subquery(
+    _rsd_stats,
+    panel_col_names=("resource_id", "prepared_sample_id", "experiment_id", "analysis_type"),
+    analysis_type_col_name="analysis_type",
+    parameter_col_name="parameter_name",
+    subquery_name="biocirv_rsd_cascade",
+    use_cte=True,
 )
 
 mv_analytical_observations = (
@@ -246,34 +282,61 @@ mv_analytical_observations = (
         _qc_stats,
         and_(
             _obs_base.c.resource_id == _qc_stats.c.resource_id,
-            func.coalesce(_obs_base.c.experiment_id, -1)
-            == func.coalesce(_qc_stats.c.experiment_id, -1),
+            _obs_base.c.experiment_id.is_not_distinct_from(_qc_stats.c.experiment_id),
             _obs_base.c.analysis_type == _qc_stats.c.analysis_type,
         ),
     )
+    .outerjoin(
+        _rsd_stats,
+        and_(
+            _obs_base.c.resource_id.is_not_distinct_from(_rsd_stats.c.resource_id),
+            _obs_base.c.prepared_sample_id.is_not_distinct_from(_rsd_stats.c.prepared_sample_id),
+            _obs_base.c.experiment_id.is_not_distinct_from(_rsd_stats.c.experiment_id),
+            _obs_base.c.analysis_type.is_not_distinct_from(_rsd_stats.c.analysis_type),
+            _obs_base.c.parameter_name.is_not_distinct_from(_rsd_stats.c.parameter_name),
+            _obs_base.c.unit_name.is_not_distinct_from(_rsd_stats.c.unit_name),
+        ),
+    )
+    .outerjoin(
+        _rsd_cascade,
+        and_(
+            _obs_base.c.resource_id.is_not_distinct_from(_rsd_cascade.c.resource_id),
+            _obs_base.c.prepared_sample_id.is_not_distinct_from(_rsd_cascade.c.prepared_sample_id),
+            _obs_base.c.experiment_id.is_not_distinct_from(_rsd_cascade.c.experiment_id),
+            _obs_base.c.analysis_type.is_not_distinct_from(_rsd_cascade.c.analysis_type),
+        ),
+    )
     .where(
-        or_(
-            and_(
-                _obs_base.c.analysis_type == "proximate",
-                or_(
-                    _qc_stats.c.proximate_sum == 0,
-                    and_(
-                        _qc_stats.c.proximate_sum >= PROXIMATE_SUM_MIN,
-                        _qc_stats.c.proximate_sum <= PROXIMATE_SUM_MAX,
+        and_(
+            func.coalesce(_rsd_stats.c.rsd_fail, 0) == 0,
+            get_linked_parameter_rsd_pass_clause(
+                _obs_base.c.analysis_type,
+                _obs_base.c.parameter_name,
+                _rsd_cascade,
+            ),
+            or_(
+                and_(
+                    _obs_base.c.analysis_type == "proximate",
+                    or_(
+                        _qc_stats.c.proximate_sum == 0,
+                        and_(
+                            _qc_stats.c.proximate_sum >= PROXIMATE_SUM_MIN,
+                            _qc_stats.c.proximate_sum <= PROXIMATE_SUM_MAX,
+                        ),
                     ),
                 ),
-            ),
-            and_(
-                _obs_base.c.analysis_type == "compositional",
-                or_(
-                    _qc_stats.c.compositional_sum == 0,
-                    and_(
-                        _qc_stats.c.compositional_sum >= COMPOSITIONAL_SUM_MIN,
-                        _qc_stats.c.compositional_sum <= COMPOSITIONAL_SUM_MAX,
+                and_(
+                    _obs_base.c.analysis_type == "compositional",
+                    or_(
+                        _qc_stats.c.compositional_sum == 0,
+                        and_(
+                            _qc_stats.c.compositional_sum >= COMPOSITIONAL_SUM_MIN,
+                            _qc_stats.c.compositional_sum <= COMPOSITIONAL_SUM_MAX,
+                        ),
                     ),
                 ),
+                _obs_base.c.analysis_type.notin_(["proximate", "compositional"]),
             ),
-            _obs_base.c.analysis_type.notin_(["proximate", "compositional"]),
         )
     )
 )

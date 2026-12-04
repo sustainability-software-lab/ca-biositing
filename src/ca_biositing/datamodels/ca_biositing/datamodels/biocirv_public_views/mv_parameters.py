@@ -155,7 +155,7 @@ _parameter_description_expr = case(
     (
         and_(
             _obs.c.analysis_type == "compositional",
-            _norm_param.in_(("lignin", "lignin+")),
+            _norm_param == "lignin",
         ),
         literal(CURATED_PARAMETER_DESCRIPTIONS["lignin"]),
     ),

@@ -64,17 +64,7 @@ resource_metrics_v2 = select(
     comp_sq.c.resource_id,
     func.avg(case((comp_sq.c.parameter_name == "moisture", comp_sq.c.avg_value))).label("moisture_percent"),
     func.avg(case((comp_sq.c.parameter_name == "ash solids", comp_sq.c.avg_value))).label("ash_percent"),
-    case(
-        (
-            func.avg(case((comp_sq.c.parameter_name == "lignin", comp_sq.c.avg_value))).is_not(None),
-            func.avg(case((comp_sq.c.parameter_name == "lignin", comp_sq.c.avg_value)))
-        ),
-        (
-            func.avg(case((comp_sq.c.parameter_name == "lignin+", comp_sq.c.avg_value))).is_not(None),
-            func.avg(case((comp_sq.c.parameter_name == "lignin+", comp_sq.c.avg_value)))
-        ),
-        else_=None
-    ).label("lignin_percent"),
+    func.avg(case((comp_sq.c.parameter_name == "lignin", comp_sq.c.avg_value))).label("lignin_percent"),
     case(
         (
             or_(
