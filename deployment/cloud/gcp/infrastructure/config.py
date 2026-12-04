@@ -91,7 +91,7 @@ MCP_HOST: str = {
     "staging": "mcp-staging.calbioscape.org",
 }[STACK_NAME]
 # Seed-admin email; required at `pulumi up` time (deploy.pulumi_program() raises if empty)
-ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "")
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "").strip()
 # MCP Google OAuth secrets are created without versions; mount them only once populated
 MCP_GOOGLE_OAUTH_CONFIGURED = (
     os.environ.get("MCP_GOOGLE_OAUTH_CONFIGURED", "").lower() == "true"

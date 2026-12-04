@@ -315,9 +315,15 @@ def test_seed_admin_passes_email(monkeypatch: pytest.MonkeyPatch) -> None:
     assert envs["ADMIN_EMAIL"] == "ops@example.org"
 
 
-def test_pulumi_program_requires_admin_email(monkeypatch: pytest.MonkeyPatch) -> None:
-    """deploy.pulumi_program() fails fast when ADMIN_EMAIL is not set."""
-    monkeypatch.delenv("ADMIN_EMAIL", raising=False)
+@pytest.mark.parametrize("admin_email", [None, "", "   "])
+def test_pulumi_program_requires_admin_email(
+    monkeypatch: pytest.MonkeyPatch, admin_email: str | None
+) -> None:
+    """deploy.pulumi_program() fails fast when ADMIN_EMAIL is unset, empty, or blank."""
+    if admin_email is None:
+        monkeypatch.delenv("ADMIN_EMAIL", raising=False)
+    else:
+        monkeypatch.setenv("ADMIN_EMAIL", admin_email)
     _install_pulumi_mocks(monkeypatch, deploy_env="staging")
     enabled: list[bool] = []
     stubs = {
