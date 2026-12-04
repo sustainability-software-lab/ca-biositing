@@ -164,8 +164,12 @@ Then run the grant check against the same database:
 ```bash
 DATABASE_URL="postgresql+psycopg2://biocirv_user:${PGPASSWORD}@localhost:${PGPORT}/${PGDATABASE}" \
   pixi run python scripts/check_readonly_auth_grants.py
-# OK: biocirv_readonly cannot read auth tables: auth.api_key, auth.api_user
+# OK: biocirv_readonly, biocirv_mcp_ro cannot read auth tables: auth.api_key, auth.api_user
 ```
+
+The current script also checks `biocirv_mcp_ro`, which `0038` creates. On a
+database at `0032`–`0037` it exits 2 because that role is missing; run it after
+migrating to head.
 
 Smoke-test the service:
 

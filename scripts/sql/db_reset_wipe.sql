@@ -21,7 +21,7 @@ GRANT ALL ON SCHEMA {{ schema }} TO {{ biocirv_user }};
 
 -- Restore basic permissions on public schema
 GRANT ALL ON SCHEMA public TO {{ admin_role }};
-GRANT ALL ON SCHEMA public TO public;
+GRANT USAGE ON SCHEMA public TO public;
 GRANT ALL ON SCHEMA public TO {{ biocirv_user }};
 GRANT USAGE ON SCHEMA public TO {{ biocirv_readonly }};
 

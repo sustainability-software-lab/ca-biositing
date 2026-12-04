@@ -256,6 +256,189 @@ Both workflows set `DEPLOY_ENV` explicitly in their top-level `env:` block.
 9. Seed admin user (manual, idempotent):
    `DEPLOY_ENV=<env> pixi run -e deployment cloud-seed-admin`
 
+### MCP infrastructure (PR 0.5)
+
+PR 0.5 (#602) provisions secrets, database roles, and Cloud Run settings for the
+MCP server without enabling it: every revision runs with `MCP_ENABLED=false`.
+Roll it out to staging first, then production.
+
+| Resource                                                | Created by              | Notes                               |
+| ------------------------------------------------------- | ----------------------- | ----------------------------------- |
+| `biocirv-<env>-portal-jwt-secret-key`                   | Pulumi (generated)      |                                     |
+| `biocirv-<env>-mcp-consent-signing-key`                 | Pulumi (generated)      |                                     |
+| `biocirv-<env>-mcp-google-client-{id,secret}`           | Pulumi (no version)     | Versions added by hand in step 4    |
+| `biocirv-<env>-ro-biocirv_mcp_ro`                       | Pulumi (Cloud SQL user) | Read-only MCP login                 |
+| `biocirv-staging-test-cleanup-biocirv_test_cleanup`     | Pulumi (staging only)   | Production gets a NOLOGIN role only |
+| Roles `biocirv_mcp_ro`, `biocirv_test_cleanup` + grants | Alembic `0038`          | Checked by the migrate job (step 3) |
+
+`biocirv_mcp_ro` reads an allowlist, not whole schemas: every table and view in
+`data_portal` and `biocirv_public`, plus `public.resource`,
+`public.resource_availability`, `public.usda_commodity`,
+`public.resource_usda_commodity_map`, `ca_biositing.analysis_data_view`,
+`ca_biositing.usda_census_view`, `ca_biositing.usda_survey_view`, and
+`ca_biositing.usda_resource_commodity_view`. Widening it takes a new migration.
+Its role settings `default_transaction_read_only=on` and `statement_timeout=10s`
+are session defaults, not limits: the role can override them (`SET`, or
+`ALTER ROLE ... RESET` on itself). Table grants are what block writes; the MCP
+server (PR 1) also sets both on its own connections and enforces a per-call
+deadline. `biocirv_test_cleanup` can `DELETE` from `auth.api_user` and
+`auth.api_key` but `SELECT` only `api_user (id, username, email, created_at)`
+and `api_key (id, api_user_id, name, created_at)`, never password or key hashes.
+
+The canonical MCP host is `mcp.calbioscape.org` in production and
+`mcp-staging.calbioscape.org` in staging. Each is a Cloud Run domain mapping to
+the environment's webservice, created by hand with `gcloud` (step 5), not by
+Pulumi — the same way as the six existing `calbioscape.org` mappings
+(`calbioscape.org`, `staging`, `api`, `api-staging`, `prefect`,
+`prefect-staging`). The `mcp_host` output of
+`DEPLOY_ENV=<env> pixi run -e deployment cloud-outputs-direct` shows the value
+in use.
+
+> **Before merging:** set `ADMIN_EMAIL` as a repository-level Actions secret
+> (Settings → Secrets and variables → Actions → Secrets), optionally overridden
+> per environment. The secret only masks it in Actions logs; the value is still
+> visible on the seed-admin job's env, in Pulumi state, and in `auth.api_user`.
+> `pulumi_program()` raises if it is empty, so the preview and deploy jobs of
+> both `deploy-staging.yml` and `deploy-production.yml` fail without it; the
+> preview jobs have no GitHub environment and need the repository-level value.
+> Also add `ADMIN_EMAIL` as a **Dependabot secret** (Settings → Secrets and
+> variables → Dependabot): Dependabot-triggered runs don't receive Actions
+> secrets, so their preview jobs fail without it. Leave
+> `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 4, and only ever set it as an
+> **environment-scoped** variable (Settings → Environments → staging/production
+> → Variables), never at repository level: production would pick up a
+> repository-level value, and its next revision fails to start if the production
+> Google secrets have no versions yet. Local `cloud-plan` and `cloud-deploy`
+> runs (and their `-direct` variants) also need `ADMIN_EMAIL` exported in your
+> shell.
+
+For each environment (staging, then production):
+
+1. **Secret and variables.** Set the `ADMIN_EMAIL` secret; leave the
+   environment-scoped `MCP_GOOGLE_OAUTH_CONFIGURED` variable unset (the MCP
+   Google secrets have no versions yet, and a revision that mounts an empty
+   secret fails to start).
+2. **Deploy.** Merge (staging) or publish a release (production). CI deploys in
+   two phases. Phase 1 (`cloud-deploy-infra-direct`) runs `pulumi up` for
+   everything except the webservice, which creates the secrets and Cloud SQL
+   users; the migrate job then applies `0038`. Phase 2 (`cloud-deploy-direct`,
+   in the `update-services` job) applies the webservice template, with its MCP
+   env vars and secret mounts, and then the revisions are forced.
+3. **Verify.** The migrate job runs `scripts/check_readonly_auth_grants.py` and
+   `scripts/check_mcp_roles.py` (with `--production` in production) right after
+   `alembic upgrade head`. If either check fails, the job fails and the deploy
+   stops before phase 2, so the webservice stays on its previous revision. Read
+   the job's logs for the violations, apply the matching `postgres` fallback
+   below, then rerun the workflow or
+   `DEPLOY_ENV=<env> IMAGE_TAG=<tag> pixi run -e deployment cloud-migrate-ci`
+   followed by
+   `DEPLOY_ENV=<env> IMAGE_TAG=<tag> pixi run -e deployment cloud-deploy-direct`
+   (with `ADMIN_EMAIL` exported). Use the image tag of the run you are
+   recovering; without it every template falls back to `:latest`.
+
+   To deploy by hand, run the same order with the same `IMAGE_TAG`:
+   `cloud-deploy-infra-direct`, then `cloud-migrate-ci`, then
+   `cloud-deploy-direct`. When no migration is pending, `cloud-deploy-direct`
+   alone is enough.
+
+   ```bash
+   gcloud secrets list --filter='name~mcp|portal-jwt|test-cleanup'
+   gcloud run services describe biocirv-<env>-webservice --region=us-west1 \
+     --format='yaml(spec.template.spec.containers[0].env)' | grep -A1 MCP_ENABLED
+   ```
+
+   Optionally, through the Cloud SQL proxy:
+
+   ```sql
+   SELECT rolname, rolconfig FROM pg_roles
+   WHERE rolname IN ('biocirv_mcp_ro', 'biocirv_test_cleanup');
+   ```
+
+   `biocirv_mcp_ro` must show
+   `{default_transaction_read_only=on,statement_timeout=10s}` (session defaults;
+   see above). If `0038` failed on `ALTER ROLE` (Cloud SQL requires ADMIN OPTION
+   on the role; the whole migration rolls back), connect as `postgres` and
+   either set the values directly (`0038` skips settings that are already
+   present):
+
+   ```sql
+   ALTER ROLE biocirv_mcp_ro SET default_transaction_read_only = on;
+   ALTER ROLE biocirv_mcp_ro SET statement_timeout = '10s';
+   ```
+
+   or let the migration set them:
+   `GRANT biocirv_mcp_ro TO biocirv_user WITH ADMIN OPTION;`. Then rerun the
+   migrate job
+   (`DEPLOY_ENV=<env> IMAGE_TAG=<tag> pixi run -e deployment cloud-migrate-ci`),
+   which reruns both checks. Running them by hand through the proxy is optional:
+   `DATABASE_URL=... pixi run python scripts/check_mcp_roles.py [--production]`.
+   This fallback has only been tested locally; validate it in staging before
+   relying on it in production.
+
+   If `check_mcp_roles.py` reports `is a member of cloudsqlsuperuser`,
+   `CREATEROLE`, or `CREATEDB` on Cloud SQL (users created before Pulumi set
+   `database_roles`), connect as `postgres` and run:
+
+   ```sql
+   ALTER ROLE biocirv_mcp_ro NOCREATEROLE NOCREATEDB;
+   REVOKE cloudsqlsuperuser FROM biocirv_mcp_ro;
+   -- Staging only:
+   ALTER ROLE biocirv_test_cleanup NOCREATEROLE NOCREATEDB;
+   REVOKE cloudsqlsuperuser FROM biocirv_test_cleanup;
+   ```
+
+   Then rerun the migrate job.
+
+   If `check_mcp_roles.py` reports `<role> has CREATE on schema public`,
+   migration `0038`'s `REVOKE CREATE ON SCHEMA public FROM PUBLIC` only warned
+   (biocirv_user neither owns schema `public` nor made the original grant).
+   Connect as `postgres` and run (the first line keeps `biocirv_user`, which
+   runs migrations, able to create objects in `public` once PUBLIC loses it):
+
+   ```sql
+   GRANT USAGE, CREATE ON SCHEMA public TO biocirv_user;
+   REVOKE CREATE ON SCHEMA public FROM PUBLIC;
+   ```
+
+   Then rerun the migrate job.
+
+4. **MCP Google OAuth client.** Create a new OAuth client for MCP (separate from
+   the portal/Prefect one), then:
+
+   ```bash
+   read -rs V && printf '%s' "$V" | gcloud secrets versions add biocirv-<env>-mcp-google-client-id --data-file=-; unset V
+   read -rs V && printf '%s' "$V" | gcloud secrets versions add biocirv-<env>-mcp-google-client-secret --data-file=-; unset V
+   ```
+
+   Each `read -rs` waits for you to paste the value without echoing it or saving
+   it in shell history. Set `MCP_GOOGLE_OAUTH_CONFIGURED=true` as an
+   environment-scoped variable on this environment only, redeploy, and confirm
+   the new revision is healthy (`GET /health` returns 200).
+
+5. **MCP domain mapping.** Do this once per environment before MCP is enabled;
+   it can be done any time after merge and is not required while
+   `MCP_ENABLED=false`. `<mcp host>` is `mcp-staging.calbioscape.org` (staging)
+   or `mcp.calbioscape.org` (production):
+
+   ```bash
+   gcloud beta run domain-mappings create --service=biocirv-<env>-webservice \
+     --domain=<mcp host> --region=us-west1 --project=biocirv-470318
+   ```
+
+   Add the DNS record it prints (CNAME `ghs.googlehosted.com.`, same as
+   `api.calbioscape.org`) at the `calbioscape.org` DNS provider, then wait for
+   the managed certificate to become active
+   (`gcloud beta run domain-mappings describe --domain=<mcp host> --region=us-west1`).
+   Confirm `DEPLOY_ENV=<env> pixi run -e deployment cloud-outputs-direct` shows
+   `mcp_host` equal to the mapped host.
+
+6. **Seed admin.** Run
+   `DEPLOY_ENV=<env> pixi run -e deployment cloud-seed-admin` and confirm
+   `SELECT username, email FROM auth.api_user WHERE username = 'admin'` shows
+   `ADMIN_EMAIL` (normalized: trimmed and lowercased). If the admin row predates
+   this PR, the same job fills in `ADMIN_EMAIL` only when the admin has no
+   email; an existing email is kept and no other field is changed.
+
 ---
 
 ## Local Development: OAuth2-Proxy for Prefect UI
@@ -661,12 +844,17 @@ The `deploy-staging.yml` workflow runs these steps sequentially:
 
 1. **Build images** — submits a Cloud Build that tags images with both `:latest`
    and the short commit SHA (e.g., `:abc1234`)
-2. **Deploy infrastructure** — runs Pulumi to update Cloud Run services, Cloud
-   SQL, and other GCP resources with the SHA-tagged images
+2. **Deploy infrastructure (excluding webservice)** — runs Pulumi
+   (`cloud-deploy-infra-direct`) to update Cloud Run services, Cloud SQL, and
+   other GCP resources with the SHA-tagged images, except the webservice and its
+   public-access IAM binding
 3. **Run migrations** — updates the migration Cloud Run job to the new image and
-   executes `alembic upgrade head`
-4. **Update services** — forces new Cloud Run revisions for the worker and
-   webservice to pick up the latest images
+   executes `alembic upgrade head`, then the role checks
+4. **Update services** — applies the webservice template with Pulumi
+   (`cloud-deploy-direct`), then forces new Cloud Run revisions for the worker
+   and webservice to pick up the latest images. A failed migration or role check
+   stops the deploy before this step, leaving the webservice on its previous
+   revision.
 
 ### Authentication
 
@@ -677,14 +865,15 @@ GitHub secrets. The WIF pool is scoped to the
 
 ### CI vs Local Tasks
 
-| Purpose         | Local (macOS, Docker) | CI / Linux (direct)     |
-| --------------- | --------------------- | ----------------------- |
-| Deploy infra    | `cloud-deploy`        | `cloud-deploy-direct`   |
-| Preview infra   | `cloud-plan`          | `cloud-plan-direct`     |
-| Refresh state   | `cloud-refresh`       | `cloud-refresh-direct`  |
-| Show outputs    | `cloud-outputs`       | `cloud-outputs-direct`  |
-| Run migrations  | `cloud-migrate`       | `cloud-migrate-ci`      |
-| Update services | (manual gcloud)       | `cloud-update-services` |
+| Purpose                        | Local (macOS, Docker) | CI / Linux (direct)         |
+| ------------------------------ | --------------------- | --------------------------- |
+| Deploy infra                   | `cloud-deploy`        | `cloud-deploy-direct`       |
+| Deploy infra except webservice | —                     | `cloud-deploy-infra-direct` |
+| Preview infra                  | `cloud-plan`          | `cloud-plan-direct`         |
+| Refresh state                  | `cloud-refresh`       | `cloud-refresh-direct`      |
+| Show outputs                   | `cloud-outputs`       | `cloud-outputs-direct`      |
+| Run migrations                 | `cloud-migrate`       | `cloud-migrate-ci`          |
+| Update services                | (manual gcloud)       | `cloud-update-services`     |
 
 All CI tasks read `IMAGE_TAG` from the environment (defaults to `latest`).
 
@@ -830,8 +1019,9 @@ gcloud run jobs execute biocirv-staging-seed-admin --region=us-west1 --wait
 ```
 
 This is **idempotent** — if the admin user already exists, the script exits
-successfully without changes. The admin password is read from Secret Manager
-(`biocirv-<env>-admin-password`).
+successfully without creating a user. The only change it makes to an existing
+user is filling in `ADMIN_EMAIL` on an admin that has no email. The admin
+password is read from Secret Manager (`biocirv-<env>-admin-password`).
 
 > **Note:** Admin seeding is intentionally a manual process for both staging and
 > production. It is not part of the CI/CD pipeline.

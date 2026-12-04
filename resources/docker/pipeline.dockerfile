@@ -30,6 +30,9 @@ COPY --from=build /app/src /app/src
 # copy alembic configuration and migrations
 COPY --from=build /app/alembic.ini /app/alembic.ini
 COPY --from=build /app/alembic /app/alembic
+# copy the database role checks the migration job runs after upgrading
+COPY --from=build /app/scripts/check_mcp_roles.py /app/scripts/check_mcp_roles.py
+COPY --from=build /app/scripts/check_readonly_auth_grants.py /app/scripts/check_readonly_auth_grants.py
 # copy Prefect flow entrypoint and deployment config
 COPY --from=build /app/resources/prefect/run_prefect_flow.py /app/run_prefect_flow.py
 COPY --from=build /app/resources/prefect/prefect.yaml /app/prefect.yaml

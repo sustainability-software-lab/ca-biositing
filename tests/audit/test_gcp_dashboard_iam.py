@@ -336,6 +336,7 @@ def test_deploy_pulumi_program_wires_service_accounts_into_create_secrets(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Verify deploy.pulumi_program() passes iam.service_accounts into create_secrets()."""
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@example.org")
     recorder = _install_pulumi_mocks(monkeypatch, deploy_env="staging")
     pulumi_mod = sys.modules["pulumi"]
     pulumi_mod.export = lambda *args, **kwargs: None  # type: ignore[attr-defined]

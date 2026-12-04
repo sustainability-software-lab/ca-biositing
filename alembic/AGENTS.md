@@ -196,11 +196,28 @@ ON data_portal.mv_biomass_search (id)
 """)
 ```
 
-**Grant readonly access:**
+**Grant readonly access** (to both read-only roles; `biocirv_mcp_ro` exists from
+`0038`):
 
 ```python
 op.execute("GRANT SELECT ON data_portal.mv_biomass_search TO biocirv_readonly")
+op.execute("GRANT SELECT ON data_portal.mv_biomass_search TO biocirv_mcp_ro")
 ```
+
+Views in `data_portal` and `biocirv_public` are granted to both
+`biocirv_readonly` and `biocirv_mcp_ro`; a schema-wide re-grant there (as in
+`0035`: `GRANT SELECT ON ALL TABLES IN SCHEMA data_portal TO biocirv_readonly`)
+must include `biocirv_mcp_ro` too. In `ca_biositing`, `biocirv_mcp_ro` reads
+only its allowlist (`analysis_data_view`, `usda_census_view`,
+`usda_survey_view`, `usda_resource_commodity_view`); when re-creating one of
+those views, re-grant `SELECT` on that view to `biocirv_mcp_ro` by name. Never
+grant `biocirv_mcp_ro` anything schema-wide in `public` or `ca_biositing`;
+widening its allowlist takes a new migration (and the copy in
+`scripts/check_mcp_roles.py`). Never grant anything on the `auth` schema to
+either read-only role. `biocirv_test_cleanup` gets only `DELETE` on
+`auth.api_user` and `auth.api_key` plus column-level `SELECT` on
+`api_user (id, username, email, created_at)` and
+`api_key (id, api_user_id, name, created_at)`.
 
 ### View Index Requirements
 
