@@ -111,6 +111,19 @@ MEMBERSHIPS = sa.text(
     ") SELECT r.rolname FROM m JOIN pg_roles r ON r.oid = m.roleid ORDER BY 1"
 )
 
+# Relations where a role can SELECT at least one column but not the whole
+# table. has_table_privilege misses these column-level grants.
+COLUMN_ONLY_SELECT = sa.text(
+    "SELECT n.nspname || '.' || c.relname FROM pg_class c "
+    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+    "WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') "
+    "AND n.nspname <> ALL(:system) "
+    "AND n.nspname NOT LIKE 'pg\\_toast%' "
+    "AND has_any_column_privilege(:role, c.oid, 'SELECT') "
+    "AND NOT has_table_privilege(:role, c.oid, 'SELECT') "
+    "ORDER BY 1"
+)
+
 COLUMNS = sa.text(
     "SELECT attname FROM pg_attribute "
     "WHERE attrelid = CAST(:t AS regclass) AND attnum > 0 AND NOT attisdropped "
@@ -155,6 +168,14 @@ def _held(conn: sa.Connection, role: str, privs: tuple[str, ...]) -> list[tuple[
         HELD_PRIVILEGES,
         {"role": role, "privs": list(privs), "system": list(SYSTEM_SCHEMAS)},
     ).all()
+
+
+def _column_only_select(conn: sa.Connection, role: str) -> list[str]:
+    return list(
+        conn.execute(
+            COLUMN_ONLY_SELECT, {"role": role, "system": list(SYSTEM_SCHEMAS)}
+        ).scalars()
+    )
 
 
 def _attribute_violations(conn: sa.Connection, production: bool) -> list[str]:
@@ -269,6 +290,11 @@ def _mcp_ro_violations(conn: sa.Connection) -> list[str]:
         if _public_exempt(table, "SELECT", public_holds):
             continue
         violations.append(f"{MCP_RO_ROLE} can SELECT {table}")
+    violations.extend(
+        f"{MCP_RO_ROLE} can SELECT columns of {table}"
+        for table in _column_only_select(conn, MCP_RO_ROLE)
+        if _schema(table) not in MCP_RO_SCHEMAS and table not in MCP_RO_OBJECTS
+    )
 
     violations.extend(
         f"{MCP_RO_ROLE} has {priv} on {table}"
@@ -301,6 +327,12 @@ def _test_cleanup_violations(conn: sa.Connection) -> list[str]:
                 violations.append(f"{TEST_CLEANUP_ROLE} lacks SELECT on {table}.{column}")
             elif column not in allowed and readable:
                 violations.append(f"{TEST_CLEANUP_ROLE} can SELECT {table}.{column}")
+
+    violations.extend(
+        f"{TEST_CLEANUP_ROLE} can SELECT columns of {table}"
+        for table in _column_only_select(conn, TEST_CLEANUP_ROLE)
+        if table not in CLEANUP_TABLES
+    )
 
     for table, priv, public_holds in held:
         if table in CLEANUP_TABLES and priv == "DELETE":

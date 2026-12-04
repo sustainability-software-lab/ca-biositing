@@ -73,6 +73,11 @@ def find_violations(conn: sa.Connection, role: str, tables: list[str]) -> list[s
             {"role": role, "t": qualified},
         ).scalar():
             violations.append(f"table {qualified}")
+        elif conn.execute(
+            sa.text("SELECT has_any_column_privilege(:role, :t, 'SELECT')"),
+            {"role": role, "t": qualified},
+        ).scalar():
+            violations.append(f"columns of table {qualified}")
         schema, table = qualified.split(".", 1)
         sequences = conn.execute(
             sa.text(
