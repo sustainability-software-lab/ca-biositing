@@ -262,14 +262,28 @@ PR 0.5 (#602) provisions secrets, database roles, and Cloud Run settings for the
 MCP server without enabling it: every revision runs with `MCP_ENABLED=false`.
 Roll it out to staging first, then production.
 
-| Resource                                                | Created by              | Notes                                         |
-| ------------------------------------------------------- | ----------------------- | --------------------------------------------- |
-| `biocirv-<env>-portal-jwt-secret-key`                   | Pulumi (generated)      |                                               |
-| `biocirv-<env>-mcp-consent-signing-key`                 | Pulumi (generated)      |                                               |
-| `biocirv-<env>-mcp-google-client-{id,secret}`           | Pulumi (no version)     | Versions added by hand in step 4              |
-| `biocirv-<env>-ro-biocirv_mcp_ro`                       | Pulumi (Cloud SQL user) | Read-only MCP login                           |
-| `biocirv-staging-test-cleanup-biocirv_test_cleanup`     | Pulumi (staging only)   | Production gets a NOLOGIN role only           |
-| Roles `biocirv_mcp_ro`, `biocirv_test_cleanup` + grants | Alembic `0038`          | Checked in CI by `scripts/check_mcp_roles.py` |
+| Resource                                                | Created by              | Notes                               |
+| ------------------------------------------------------- | ----------------------- | ----------------------------------- |
+| `biocirv-<env>-portal-jwt-secret-key`                   | Pulumi (generated)      |                                     |
+| `biocirv-<env>-mcp-consent-signing-key`                 | Pulumi (generated)      |                                     |
+| `biocirv-<env>-mcp-google-client-{id,secret}`           | Pulumi (no version)     | Versions added by hand in step 4    |
+| `biocirv-<env>-ro-biocirv_mcp_ro`                       | Pulumi (Cloud SQL user) | Read-only MCP login                 |
+| `biocirv-staging-test-cleanup-biocirv_test_cleanup`     | Pulumi (staging only)   | Production gets a NOLOGIN role only |
+| Roles `biocirv_mcp_ro`, `biocirv_test_cleanup` + grants | Alembic `0038`          | Checked by the migrate job (step 3) |
+
+`biocirv_mcp_ro` reads an allowlist, not whole schemas: every table and view in
+`data_portal` and `biocirv_public`, plus `public.resource`,
+`public.resource_availability`, `public.usda_commodity`,
+`public.resource_usda_commodity_map`, `ca_biositing.analysis_data_view`,
+`ca_biositing.usda_census_view`, `ca_biositing.usda_survey_view`, and
+`ca_biositing.usda_resource_commodity_view`. Widening it takes a new migration.
+Its role settings `default_transaction_read_only=on` and `statement_timeout=10s`
+are session defaults, not limits: the role can override them (`SET`, or
+`ALTER ROLE ... RESET` on itself). Table grants are what block writes; the MCP
+server (PR 1) also sets both on its own connections and enforces a per-call
+deadline. `biocirv_test_cleanup` can `DELETE` from `auth.api_user` and
+`auth.api_key` but `SELECT` only `api_user (id, username, email, created_at)`
+and `api_key (id, api_user_id, name, created_at)`, never password or key hashes.
 
 The canonical MCP host is `mcp.calbioscape.org` in production and
 `mcp-staging.calbioscape.org` in staging. Each is a Cloud Run domain mapping to
@@ -287,19 +301,32 @@ in use.
 > `pulumi_program()` raises if it is empty, so the preview and deploy jobs of
 > both `deploy-staging.yml` and `deploy-production.yml` fail without it; the
 > preview jobs have no GitHub environment and need the repository-level value.
-> Leave `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 4. Local `cloud-plan` and
-> `cloud-deploy` runs (and their `-direct` variants) also need `ADMIN_EMAIL`
-> exported in your shell.
+> Also add `ADMIN_EMAIL` as a **Dependabot secret** (Settings → Secrets and
+> variables → Dependabot): Dependabot-triggered runs don't receive Actions
+> secrets, so their preview jobs fail without it. Leave
+> `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 4, and only ever set it as an
+> **environment-scoped** variable (Settings → Environments → staging/production
+> → Variables), never at repository level: production would pick up a
+> repository-level value, and its next revision fails to start if the production
+> Google secrets have no versions yet. Local `cloud-plan` and `cloud-deploy`
+> runs (and their `-direct` variants) also need `ADMIN_EMAIL` exported in your
+> shell.
 
 For each environment (staging, then production):
 
 1. **Secret and variables.** Set the `ADMIN_EMAIL` secret; leave the
-   `MCP_GOOGLE_OAUTH_CONFIGURED` variable unset (the MCP Google secrets have no
-   versions yet, and a revision that mounts an empty secret fails to start).
+   environment-scoped `MCP_GOOGLE_OAUTH_CONFIGURED` variable unset (the MCP
+   Google secrets have no versions yet, and a revision that mounts an empty
+   secret fails to start).
 2. **Deploy.** Merge (staging) or publish a release (production). CI runs
    `pulumi up`, which creates the secrets and Cloud SQL users; the migrate job
    then applies `0038`.
-3. **Verify.**
+3. **Verify.** The migrate job runs `scripts/check_readonly_auth_grants.py` and
+   `scripts/check_mcp_roles.py` (with `--production` in production) right after
+   `alembic upgrade head`. If either check fails, the job fails and the deploy
+   stops before the services are updated. Read the job's logs for the
+   violations, apply the matching `postgres` fallback below, then rerun the
+   workflow or `DEPLOY_ENV=<env> pixi run -e deployment cloud-migrate-ci`.
 
    ```bash
    gcloud secrets list --filter='name~mcp|portal-jwt|test-cleanup'
@@ -307,7 +334,7 @@ For each environment (staging, then production):
      --format='yaml(spec.template.spec.containers[0].env)' | grep -A1 MCP_ENABLED
    ```
 
-   Through the Cloud SQL proxy:
+   Optionally, through the Cloud SQL proxy:
 
    ```sql
    SELECT rolname, rolconfig FROM pg_roles
@@ -315,10 +342,11 @@ For each environment (staging, then production):
    ```
 
    `biocirv_mcp_ro` must show
-   `{default_transaction_read_only=on,statement_timeout=10s}`. If `0038` failed
-   on `ALTER ROLE` (Cloud SQL requires ADMIN OPTION on the role; the whole
-   migration rolls back), connect as `postgres` and either set the values
-   directly (`0038` skips settings that are already present):
+   `{default_transaction_read_only=on,statement_timeout=10s}` (session defaults;
+   see above). If `0038` failed on `ALTER ROLE` (Cloud SQL requires ADMIN OPTION
+   on the role; the whole migration rolls back), connect as `postgres` and
+   either set the values directly (`0038` skips settings that are already
+   present):
 
    ```sql
    ALTER ROLE biocirv_mcp_ro SET default_transaction_read_only = on;
@@ -328,14 +356,14 @@ For each environment (staging, then production):
    or let the migration set them:
    `GRANT biocirv_mcp_ro TO biocirv_user WITH ADMIN OPTION;`. Then rerun the
    migrate job
-   (`DEPLOY_ENV=<env> IMAGE_TAG=<tag> pixi run -e deployment cloud-migrate-ci`)
-   and re-verify with the query above or
-   `DATABASE_URL=... pixi run python scripts/check_mcp_roles.py` through the
-   proxy. This fallback has only been tested locally; validate it in staging
-   before relying on it in production.
+   (`DEPLOY_ENV=<env> IMAGE_TAG=<tag> pixi run -e deployment cloud-migrate-ci`),
+   which reruns both checks. Running them by hand through the proxy is optional:
+   `DATABASE_URL=... pixi run python scripts/check_mcp_roles.py [--production]`.
+   This fallback has only been tested locally; validate it in staging before
+   relying on it in production.
 
-   If `check_mcp_roles.py` reports `cloudsqlsuperuser` membership, `CREATEROLE`,
-   or `CREATEDB` on Cloud SQL (users created before Pulumi set
+   If `check_mcp_roles.py` reports `is a member of cloudsqlsuperuser`,
+   `CREATEROLE`, or `CREATEDB` on Cloud SQL (users created before Pulumi set
    `database_roles`), connect as `postgres` and run:
 
    ```sql
@@ -346,7 +374,7 @@ For each environment (staging, then production):
    REVOKE cloudsqlsuperuser FROM biocirv_test_cleanup;
    ```
 
-   Then rerun `check_mcp_roles.py`.
+   Then rerun the migrate job.
 
    If `check_mcp_roles.py` reports `<role> has CREATE on schema public`,
    migration `0038`'s `REVOKE CREATE ON SCHEMA public FROM PUBLIC` only warned
@@ -357,18 +385,20 @@ For each environment (staging, then production):
    REVOKE CREATE ON SCHEMA public FROM PUBLIC;
    ```
 
-   Then rerun `check_mcp_roles.py`.
+   Then rerun the migrate job.
 
 4. **MCP Google OAuth client.** Create a new OAuth client for MCP (separate from
    the portal/Prefect one), then:
 
    ```bash
-   printf 'CLIENT_ID' | gcloud secrets versions add biocirv-<env>-mcp-google-client-id --data-file=-
-   printf 'CLIENT_SECRET' | gcloud secrets versions add biocirv-<env>-mcp-google-client-secret --data-file=-
+   read -rs V && printf '%s' "$V" | gcloud secrets versions add biocirv-<env>-mcp-google-client-id --data-file=-; unset V
+   read -rs V && printf '%s' "$V" | gcloud secrets versions add biocirv-<env>-mcp-google-client-secret --data-file=-; unset V
    ```
 
-   Set the GitHub variable `MCP_GOOGLE_OAUTH_CONFIGURED=true`, redeploy, and
-   confirm the new revision is healthy (`GET /health` returns 200).
+   Each `read -rs` waits for you to paste the value without echoing it or saving
+   it in shell history. Set `MCP_GOOGLE_OAUTH_CONFIGURED=true` as an
+   environment-scoped variable on this environment only, redeploy, and confirm
+   the new revision is healthy (`GET /health` returns 200).
 
 5. **MCP domain mapping.** Do this once per environment before MCP is enabled;
    it can be done any time after merge and is not required while
