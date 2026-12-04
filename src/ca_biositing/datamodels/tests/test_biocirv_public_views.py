@@ -1199,8 +1199,10 @@ def test_mv_parameters_curated_descriptions_and_fallback(biocirv_engine):
             by_key[("compositional", "xylan")]["parameter_description"]
             == CURATED_PARAMETER_DESCRIPTIONS["xylan"]
         )
+        # lignin+ is coalesced to 'lignin' everywhere; 'lignin+' must no longer appear
+        assert ("compositional", "lignin+") not in by_key
         assert (
-            by_key[("compositional", "lignin+")]["parameter_description"]
+            by_key[("compositional", "lignin")]["parameter_description"]
             == CURATED_PARAMETER_DESCRIPTIONS["lignin"]
         )
         # Fallback to Parameter.description for uncurated parameter
@@ -1242,6 +1244,285 @@ def test_migration_0031_is_scoped_exclusively_to_biocirv_public():
         assert f"'{resource_name}'" in content
     assert "mv_biomass_search" not in content
     assert "analysis_data_view" not in content
+
+
+def test_icp27kh_excluded_and_rsd_trace_floor_and_singletons_and_zero_mean(biocirv_engine):
+    """End-to-end SQLite test for icp27kh exclusion, singletons, zero-mean safety, and ICP 100 ppm floor."""
+    from decimal import Decimal
+
+    with Session(biocirv_engine) as session:
+        res = Resource(id=1, name="almond shells")
+        fs = FieldSample(id=1, name="fs-1", resource_id=1)
+        ps = PreparedSample(id=1, name="ps-1", field_sample_id=1)
+        exp_keep = Experiment(id=1, name="icp03md")
+        exp_drop = Experiment(id=2, name="icp27kh")
+        u_ppm = Unit(id=1, name="ppm")
+        p_ca = Parameter(id=1, name="calcium")
+        p_fe = Parameter(id=2, name="iron")
+        p_cu = Parameter(id=3, name="copper")
+        p_zn = Parameter(id=4, name="zinc")
+        p_mn = Parameter(id=5, name="manganese")
+        p_al = Parameter(id=6, name="aluminum")
+        session.add_all([res, fs, ps, exp_keep, exp_drop, u_ppm, p_ca, p_fe, p_cu, p_zn, p_mn, p_al])
+
+        now = datetime(2026, 6, 1, 12, 0, 0)
+        # 1. icp27kh (excluded experiment) -> must be dropped even though qc_pass='pass' & RSD=0%
+        session.add_all([
+            IcpRecord(record_id="icp-drop-1", resource_id=1, prepared_sample_id=1, experiment_id=2, qc_pass="pass", created_at=now),
+            Observation(record_id="icp-drop-1", record_type="icp analysis", parameter_id=6, value=Decimal("250.0"), unit_id=1),
+        ])
+        # 2. Singleton (n=1) -> must be retained (no 3-valued NULL drop)
+        session.add_all([
+            IcpRecord(record_id="icp-single-1", resource_id=1, prepared_sample_id=1, experiment_id=1, qc_pass="pass", created_at=now),
+            Observation(record_id="icp-single-1", record_type="icp analysis", parameter_id=1, value=Decimal("500.0"), unit_id=1),
+        ])
+        # 3. Zero-mean replicates ([0.0, 0.0]) -> must be retained without division-by-zero
+        session.add_all([
+            IcpRecord(record_id="icp-zero-1", resource_id=1, prepared_sample_id=1, experiment_id=1, qc_pass="pass", created_at=now),
+            IcpRecord(record_id="icp-zero-2", resource_id=1, prepared_sample_id=1, experiment_id=1, qc_pass="pass", created_at=now),
+            Observation(record_id="icp-zero-1", record_type="icp analysis", parameter_id=2, value=Decimal("0.0"), unit_id=1),
+            Observation(record_id="icp-zero-2", record_type="icp analysis", parameter_id=2, value=Decimal("0.0"), unit_id=1),
+        ])
+        # 4. Trace ICP with RSD > 20% and mean < 100 ppm ([10, 50], mean=30, RSD=94.3%) -> RETAINED
+        session.add_all([
+            IcpRecord(record_id="icp-trace-1", resource_id=1, prepared_sample_id=1, experiment_id=1, qc_pass="pass", created_at=now),
+            IcpRecord(record_id="icp-trace-2", resource_id=1, prepared_sample_id=1, experiment_id=1, qc_pass="pass", created_at=now),
+            Observation(record_id="icp-trace-1", record_type="icp analysis", parameter_id=3, value=Decimal("10.0"), unit_id=1),
+            Observation(record_id="icp-trace-2", record_type="icp analysis", parameter_id=3, value=Decimal("50.0"), unit_id=1),
+        ])
+        # 5. Non-trace ICP with RSD > 20% and mean >= 100 ppm ([100, 300], mean=200, RSD=70.7%) -> EXCLUDED
+        session.add_all([
+            IcpRecord(record_id="icp-highrsd-1", resource_id=1, prepared_sample_id=1, experiment_id=1, qc_pass="pass", created_at=now),
+            IcpRecord(record_id="icp-highrsd-2", resource_id=1, prepared_sample_id=1, experiment_id=1, qc_pass="pass", created_at=now),
+            Observation(record_id="icp-highrsd-1", record_type="icp analysis", parameter_id=4, value=Decimal("100.0"), unit_id=1),
+            Observation(record_id="icp-highrsd-2", record_type="icp analysis", parameter_id=4, value=Decimal("300.0"), unit_id=1),
+        ])
+        # 6. Non-trace ICP with RSD <= 20% ([190, 210], mean=200, RSD=7.1%) -> RETAINED
+        session.add_all([
+            IcpRecord(record_id="icp-ok-1", resource_id=1, prepared_sample_id=1, experiment_id=1, qc_pass="pass", created_at=now),
+            IcpRecord(record_id="icp-ok-2", resource_id=1, prepared_sample_id=1, experiment_id=1, qc_pass="pass", created_at=now),
+            Observation(record_id="icp-ok-1", record_type="icp analysis", parameter_id=5, value=Decimal("190.0"), unit_id=1),
+            Observation(record_id="icp-ok-2", record_type="icp analysis", parameter_id=5, value=Decimal("210.0"), unit_id=1),
+        ])
+        session.commit()
+
+        rows = session.execute(mv_analytical_summary).mappings().all()
+        params_present = {r["parameter_name"] for r in rows}
+
+        assert "aluminum" not in params_present  # icp27kh excluded
+        assert "zinc" not in params_present  # mean=200 ppm, RSD=70.7% excluded
+        assert params_present == {"calcium", "iron", "copper", "manganese"}
+
+
+def test_proximate_and_compositional_linked_parameter_rsd_cascades(biocirv_engine):
+    """Verify proximate furnace vs moisture root cascade, compositional glucan/xylan pair cascade, and lignin+ coalescing."""
+    from decimal import Decimal
+
+    with Session(biocirv_engine) as session:
+        res_a = Resource(id=1, name="almond shells")
+        res_b = Resource(id=2, name="walnut shells")
+        fs_a = FieldSample(id=1, name="fs-a", resource_id=1)
+        fs_b = FieldSample(id=2, name="fs-b", resource_id=2)
+        ps_a = PreparedSample(id=1, name="ps-a", field_sample_id=1)
+        ps_b = PreparedSample(id=2, name="ps-b", field_sample_id=2)
+        exp1 = Experiment(id=1, name="prox01")
+        exp2 = Experiment(id=2, name="prox02")
+        exp3 = Experiment(id=3, name="cmp01")
+        u_pct = Unit(id=1, name="%")
+        params = {
+            "moisture": Parameter(id=1, name="moisture"),
+            "total solids": Parameter(id=2, name="total solids"),
+            "ash": Parameter(id=3, name="ash"),
+            "volatile solids": Parameter(id=4, name="volatile solids"),
+            "glucan": Parameter(id=5, name="glucan"),
+            "glucose": Parameter(id=6, name="glucose"),
+            "xylan": Parameter(id=7, name="xylan"),
+            "xylose": Parameter(id=8, name="xylose"),
+            "lignin+": Parameter(id=9, name="lignin+"),
+        }
+        session.add_all([res_a, res_b, fs_a, fs_b, ps_a, ps_b, exp1, exp2, exp3, u_pct, *params.values()])
+
+        now = datetime(2026, 6, 1, 12, 0, 0)
+
+        # Panel A (almond shells, prox01): sum = 10 + 10 + 79 = 99 (passes 95-105).
+        # Ash fails RSD ([5, 15], RSD=70.7%) -> ash & volatile solids dropped, moisture & total solids KEPT.
+        for idx, (m, ts, ash, vs) in enumerate([(10, 90, 5, 79), (10, 90, 15, 79)], start=1):
+            rid = f"pa-{idx}"
+            session.add(ProximateRecord(record_id=rid, resource_id=1, prepared_sample_id=1, experiment_id=1, qc_pass="pass", created_at=now))
+            for pname, val in [("moisture", m), ("total solids", ts), ("ash", ash), ("volatile solids", vs)]:
+                session.add(Observation(record_id=rid, record_type="proximate analysis", parameter_id=params[pname].id, value=Decimal(str(val)), unit_id=1))
+
+        # Panel B (walnut shells, prox02): sum = 10 + 10 + 79 = 99 (passes 95-105).
+        # Moisture fails RSD ([5, 15], RSD=70.7%) -> ALL proximate params dropped.
+        for idx, (m, ts, ash, vs) in enumerate([(5, 90, 10, 79), (15, 90, 10, 79)], start=1):
+            rid = f"pb-{idx}"
+            session.add(ProximateRecord(record_id=rid, resource_id=2, prepared_sample_id=2, experiment_id=2, qc_pass="pass", created_at=now))
+            for pname, val in [("moisture", m), ("total solids", ts), ("ash", ash), ("volatile solids", vs)]:
+                session.add(Observation(record_id=rid, record_type="proximate analysis", parameter_id=params[pname].id, value=Decimal(str(val)), unit_id=1))
+
+        # Panel C (almond shells, cmp01): sum = 40 + 20 + 25 = 85 (passes 40-105).
+        # Glucan fails RSD ([20, 60], RSD=70.7%) -> glucan & glucose dropped; xylan, xylose, lignin (from lignin+) KEPT.
+        for idx, (gln, glc, xln, xls, lig) in enumerate([(20, 44, 20, 22, 25), (60, 44, 20, 22, 25)], start=1):
+            rid = f"pc-{idx}"
+            session.add(CompositionalRecord(record_id=rid, resource_id=1, prepared_sample_id=1, experiment_id=3, qc_pass="pass", created_at=now))
+            for pname, val in [("glucan", gln), ("glucose", glc), ("xylan", xln), ("xylose", xls), ("lignin+", lig)]:
+                session.add(Observation(record_id=rid, record_type="compositional analysis", parameter_id=params[pname].id, value=Decimal(str(val)), unit_id=1))
+
+        session.commit()
+
+        rows = session.execute(mv_analytical_summary).mappings().all()
+        by_res_atype = {}
+        for r in rows:
+            by_res_atype.setdefault((r["resource_name"], r["analysis_type"]), set()).add(r["parameter_name"])
+
+        # Proximate Panel A: furnace cascade drops ash + volatile solids, keeps moisture + total solids
+        assert by_res_atype[("almond shells", "proximate")] == {"moisture", "total solids"}
+        # Proximate Panel B: moisture failure drops entire proximate panel
+        assert ("walnut shells", "proximate") not in by_res_atype
+        # Compositional Panel C: glucan failure drops glucan + glucose; xylan, xylose, and coalesced lignin kept
+        assert by_res_atype[("almond shells", "compositional")] == {"xylan", "xylose", "lignin"}
+        assert "lignin+" not in by_res_atype[("almond shells", "compositional")]
+
+
+def test_compositional_reverse_cascades_and_lignin_independence(biocirv_engine):
+    """Verify reverse compositional cascades (glucose->glucan, xylan->xylose) and lignin RSD independence."""
+    from decimal import Decimal
+
+    with Session(biocirv_engine) as session:
+        res_a = Resource(id=1, name="almond shells")
+        res_b = Resource(id=2, name="walnut shells")
+        res_c = Resource(id=3, name="grape pomace")
+        fs_a = FieldSample(id=1, name="fs-a", resource_id=1)
+        fs_b = FieldSample(id=2, name="fs-b", resource_id=2)
+        fs_c = FieldSample(id=3, name="fs-c", resource_id=3)
+        ps_a = PreparedSample(id=1, name="ps-a", field_sample_id=1)
+        ps_b = PreparedSample(id=2, name="ps-b", field_sample_id=2)
+        ps_c = PreparedSample(id=3, name="ps-c", field_sample_id=3)
+        exp1 = Experiment(id=1, name="cmp-rev-glc")
+        exp2 = Experiment(id=2, name="cmp-xln")
+        exp3 = Experiment(id=3, name="cmp-lig")
+        u_pct = Unit(id=1, name="%")
+        params = {
+            "glucan": Parameter(id=1, name="glucan"),
+            "glucose": Parameter(id=2, name="glucose"),
+            "xylan": Parameter(id=3, name="xylan"),
+            "xylose": Parameter(id=4, name="xylose"),
+            "lignin": Parameter(id=5, name="lignin"),
+        }
+        session.add_all([res_a, res_b, res_c, fs_a, fs_b, fs_c, ps_a, ps_b, ps_c, exp1, exp2, exp3, u_pct, *params.values()])
+        now = datetime(2026, 6, 1, 12, 0, 0)
+
+        # Panel 1 (almond shells): glucose fails RSD ([20, 60]) -> drops glucan & glucose; xylan, xylose, lignin kept
+        for idx, (gln, glc, xln, xls, lig) in enumerate([(40, 20, 20, 22, 25), (40, 60, 20, 22, 25)], start=1):
+            rid = f"c1-{idx}"
+            session.add(CompositionalRecord(record_id=rid, resource_id=1, prepared_sample_id=1, experiment_id=1, qc_pass="pass", created_at=now))
+            for pname, val in [("glucan", gln), ("glucose", glc), ("xylan", xln), ("xylose", xls), ("lignin", lig)]:
+                session.add(Observation(record_id=rid, record_type="compositional analysis", parameter_id=params[pname].id, value=Decimal(str(val)), unit_id=1))
+
+        # Panel 2 (walnut shells): xylan fails RSD ([10, 30]) -> drops xylan & xylose; glucan, glucose, lignin kept
+        for idx, (gln, glc, xln, xls, lig) in enumerate([(40, 44, 10, 22, 25), (40, 44, 30, 22, 25)], start=1):
+            rid = f"c2-{idx}"
+            session.add(CompositionalRecord(record_id=rid, resource_id=2, prepared_sample_id=2, experiment_id=2, qc_pass="pass", created_at=now))
+            for pname, val in [("glucan", gln), ("glucose", glc), ("xylan", xln), ("xylose", xls), ("lignin", lig)]:
+                session.add(Observation(record_id=rid, record_type="compositional analysis", parameter_id=params[pname].id, value=Decimal(str(val)), unit_id=1))
+
+        # Panel 3 (grape pomace): lignin fails RSD ([10, 40]) -> drops ONLY lignin; glucan, glucose, xylan, xylose kept
+        for idx, (gln, glc, xln, xls, lig) in enumerate([(40, 44, 20, 22, 10), (40, 44, 20, 22, 40)], start=1):
+            rid = f"c3-{idx}"
+            session.add(CompositionalRecord(record_id=rid, resource_id=3, prepared_sample_id=3, experiment_id=3, qc_pass="pass", created_at=now))
+            for pname, val in [("glucan", gln), ("glucose", glc), ("xylan", xln), ("xylose", xls), ("lignin", lig)]:
+                session.add(Observation(record_id=rid, record_type="compositional analysis", parameter_id=params[pname].id, value=Decimal(str(val)), unit_id=1))
+
+        session.commit()
+
+        rows = session.execute(mv_analytical_summary).mappings().all()
+        by_res = {}
+        for r in rows:
+            by_res.setdefault(r["resource_name"], set()).add(r["parameter_name"])
+
+        assert by_res["almond shells"] == {"xylan", "xylose", "lignin"}
+        assert by_res["walnut shells"] == {"glucan", "glucose", "lignin"}
+        assert by_res["grape pomace"] == {"glucan", "glucose", "xylan", "xylose"}
+
+
+def test_aim2_gasification_rsd_and_composition_presence_rows(biocirv_engine):
+    """End-to-end SQLite test for Aim 2 gasification RSD grouping by reactor and presence rows in mv_biomass_composition."""
+    from decimal import Decimal
+
+    from ca_biositing.datamodels.data_portal_views.mv_biomass_composition import (
+        mv_biomass_composition,
+    )
+    from ca_biositing.datamodels.data_portal_views.mv_biomass_gasification import (
+        mv_biomass_gasification,
+    )
+    from ca_biositing.datamodels.models.aim1_records import FtnirRecord, XrdRecord
+    from ca_biositing.datamodels.models.aim2_records import (
+        FermentationRecord,
+        GasificationRecord,
+        PretreatmentRecord,
+    )
+    from ca_biositing.datamodels.models.experiment_equipment.decon_vessel import DeconVessel
+
+    with biocirv_engine.begin() as conn:
+        for tbl in (
+            DeconVessel.__table__,
+            XrdRecord.__table__,
+            FtnirRecord.__table__,
+            FermentationRecord.__table__,
+            GasificationRecord.__table__,
+            PretreatmentRecord.__table__,
+        ):
+            tbl.create(conn, checkfirst=True)
+
+    with Session(biocirv_engine) as session:
+        res_ok = Resource(id=1, name="almond shells")
+        res_excl = Resource(id=2, name="walnut shells")
+        fs1 = FieldSample(id=1, name="fs-1", resource_id=1)
+        ps1 = PreparedSample(id=1, name="ps-1", field_sample_id=1)
+        exp_ok = Experiment(id=1, name="th001")
+        exp_excl = Experiment(id=2, name="icp27kh")
+        vessel_a = DeconVessel(id=1, name="reactor_a")
+        vessel_b = DeconVessel(id=2, name="reactor_b")
+        u_ppm = Unit(id=1, name="ppm")
+        p_h2 = Parameter(id=1, name="h2")
+        p_co = Parameter(id=2, name="co")
+        session.add_all([res_ok, res_excl, fs1, ps1, exp_ok, exp_excl, vessel_a, vessel_b, u_ppm, p_h2, p_co])
+        now = datetime(2026, 6, 1, 12, 0, 0)
+
+        # Reactor A & B singletons with very different h2 values (100 vs 500) -> must NOT pool across reactors
+        session.add_all([
+            GasificationRecord(record_id="g-ra-1", resource_id=1, prepared_sample_id=1, experiment_id=1, reactor_type_id=1, qc_pass="pass", created_at=now),
+            Observation(record_id="g-ra-1", record_type="gasification", parameter_id=1, value=Decimal("100.0"), unit_id=1),
+            GasificationRecord(record_id="g-rb-1", resource_id=1, prepared_sample_id=1, experiment_id=1, reactor_type_id=2, qc_pass="pass", created_at=now),
+            Observation(record_id="g-rb-1", record_type="gasification", parameter_id=1, value=Decimal("500.0"), unit_id=1),
+        ])
+        # Reactor A co replicates with RSD > 20% ([10, 50], RSD=94.3%) -> must be EXCLUDED (no trace floor for gasification)
+        session.add_all([
+            GasificationRecord(record_id="g-ra-co-1", resource_id=1, prepared_sample_id=1, experiment_id=1, reactor_type_id=1, qc_pass="pass", created_at=now),
+            GasificationRecord(record_id="g-ra-co-2", resource_id=1, prepared_sample_id=1, experiment_id=1, reactor_type_id=1, qc_pass="pass", created_at=now),
+            Observation(record_id="g-ra-co-1", record_type="gasification", parameter_id=2, value=Decimal("10.0"), unit_id=1),
+            Observation(record_id="g-ra-co-2", record_type="gasification", parameter_id=2, value=Decimal("50.0"), unit_id=1),
+        ])
+        # Fermentation presence: one allowed experiment (res_ok), one excluded experiment (res_excl)
+        session.add_all([
+            FermentationRecord(record_id="f-ok-1", resource_id=1, experiment_id=1, qc_pass="pass", created_at=now),
+            FermentationRecord(record_id="f-drop-1", resource_id=2, experiment_id=2, qc_pass="pass", created_at=now),
+        ])
+        session.commit()
+
+        gas_rows = session.execute(mv_biomass_gasification).mappings().all()
+        gas_keys = {(r["reactor_type"], r["parameter_name"]) for r in gas_rows}
+        assert gas_keys == {("reactor_a", "h2"), ("reactor_b", "h2")}
+
+        comp_rows = session.execute(mv_biomass_composition).mappings().all()
+        presence_keys = {
+            (r["resource_name"], r["analysis_type"])
+            for r in comp_rows
+            if r["analysis_type"] in ("fermentation", "gasification")
+        }
+        assert ("almond shells", "fermentation") in presence_keys
+        assert ("almond shells", "gasification") in presence_keys
+        assert ("walnut shells", "fermentation") not in presence_keys
 
 
 def test_mv_parameters_descriptions_are_self_contained_and_emdash_free():

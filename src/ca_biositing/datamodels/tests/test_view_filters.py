@@ -233,3 +233,53 @@ def test_mv_biomass_volume_estimate_exposes_collectible_wet_and_substream_filter
     assert sql.count("coalesce(residue_factor.is_substream, false) is false") == 5
     assert "coalesce(residue_factor.processing_share, 1.0) * coalesce(residue_factor.collectible_fraction, 1.0)" in sql
     assert "nullif(1.0 - coalesce(residue_factor.moisture_content, 0.0), 0.0)" in sql
+
+
+def test_excluded_experiments_and_global_rsd_filters_in_all_analytical_views():
+    """Verify icp27kh exclusion, RSD > 20% guard, ICP/XRF 100 ppm trace floor, and lignin+ coalescing."""
+    from ca_biositing.datamodels.data_portal_views.common import (
+        EXCLUDED_EXPERIMENTS,
+        MAX_REPLICATE_RSD_PERCENT,
+        RSD_TRACE_FLOOR_PPM,
+    )
+
+    assert "icp27kh" in EXCLUDED_EXPERIMENTS
+    assert MAX_REPLICATE_RSD_PERCENT == 20.0
+    assert RSD_TRACE_FLOOR_PPM == 100.0
+
+    # All analytical views must exclude icp27kh via Experiment filter
+    for view_expr in (
+        ca_views.ANALYSIS_DATA_VIEW,
+        ca_views.ANALYSIS_AVERAGE_VIEW,
+        mv_biomass_composition,
+        mv_biomass_search,
+        mv_biomass_sample_stats,
+        mv_biomass_fermentation,
+        mv_biomass_gasification,
+    ):
+        sql = compile_sql(view_expr).lower()
+        assert "icp27kh" in sql
+
+    # All observation-bearing analytical views must enforce RSD > 20% with NULLIF division guard
+    for view_expr in (
+        ca_views.ANALYSIS_DATA_VIEW,
+        mv_biomass_composition,
+        mv_biomass_fermentation,
+        mv_biomass_gasification,
+    ):
+        sql = compile_sql(view_expr).lower()
+        assert "rsd_fail" in sql
+        assert "nullif" in sql
+        assert "20.0" in sql
+
+    # Proximate/compositional views must coalesce lignin+ -> lignin and include linked-parameter cascade
+    for view_expr in (
+        ca_views.ANALYSIS_DATA_VIEW,
+        mv_biomass_composition,
+    ):
+        sql = compile_sql(view_expr).lower()
+        assert "lignin+" in sql
+        assert "prox_root_fail" in sql
+        assert "prox_furnace_fail" in sql
+        assert "comp_glucan_fail" in sql
+        assert "comp_xylan_fail" in sql
