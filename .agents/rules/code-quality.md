@@ -15,8 +15,36 @@ style guidelines used across all ca-biositing packages.
 ```bash
 # Install pre-commit hooks
 pixi run pre-commit-install
-# ✓ Installs .git/hooks/pre-commit
+# ✓ Installs .git/hooks/pre-commit and .git/hooks/commit-msg
 # ✓ Hooks will automatically run on every commit
+```
+
+### Commit-Message Hook: AI Attribution
+
+`.pre-commit-hooks/check-ai-trailers.py` runs at the `commit-msg` stage and
+enforces [`AI_POLICY.md`](../../AI_POLICY.md). It rejects a commit when:
+
+- a `Co-Authored-By:` or `Signed-off-by:` trailer names what looks like an AI
+  tool or model (`Claude`, `Copilot`, `noreply@anthropic.com`, …) — only humans
+  may be co-authors or sign off; or
+- an `Assisted-by:` trailer is present but is not in `<harness>:<model>` form
+  (lowercase hyphenated harness slug, colon, model id, optional analysis tools).
+
+The hook does not require an `Assisted-by:` trailer — an unassisted commit has
+nothing to disclose.
+
+AI name matching is a heuristic, so a human whose name or address collides with
+it is blocked too. Add that person's full trailer value to
+`.pre-commit-hooks/ai-trailer-allowlist.txt`, one per line, rather than skipping
+the hook.
+
+`pre-commit run --all-files` only runs `pre-commit`-stage hooks, so it never
+exercises this hook. Its unit tests run in CI instead
+(`.github/workflows/pre-commit-hooks-tests.yml`) whenever `.pre-commit-hooks/`
+changes. Run them locally with:
+
+```bash
+pixi run python -m unittest discover -s .pre-commit-hooks/tests
 ```
 
 ### Daily Workflow

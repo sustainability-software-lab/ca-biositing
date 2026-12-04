@@ -1,0 +1,13 @@
+# Trailer values exempt from the check-ai-trailers commit-msg hook.
+#
+# The hook flags `Co-Authored-By:` and `Signed-off-by:` trailers that look like
+# an AI tool or model, because AI_POLICY.md allows only humans as co-authors and
+# sign-offs. The match is a name heuristic, so a human whose name or address
+# collides with it ("Claude", a @cursor.com address) would be blocked too.
+#
+# List one full trailer value per line, exactly as it appears after the colon,
+# to exempt that person. Matching ignores case and surrounding whitespace.
+# Lines starting with `#` and blank lines are ignored.
+#
+# Example:
+#   Claude Monet <claude@example.org>
