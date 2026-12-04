@@ -17,7 +17,9 @@ must not be able to log in.
 For both roles: no SUPERUSER, CREATEROLE, or CREATEDB; no membership, direct
 or indirect, in any role other than pg_read_all_settings; no CREATE on any
 non-system schema; no USAGE or UPDATE on any sequence in a non-system schema;
-and no per-database role settings.
+no per-database role settings; no column-level INSERT, UPDATE, or REFERENCES;
+and no default privileges (pg_default_acl) except biocirv_mcp_ro's SELECT on
+tables in data_portal and biocirv_public.
 
 Exit codes: 0 OK, 1 violations, 2 setup error.
 
@@ -124,6 +126,32 @@ COLUMN_ONLY_SELECT = sa.text(
     "ORDER BY 1"
 )
 
+# Column-level write-capable grants. has_table_privilege misses these; neither
+# MCP role may hold any.
+COLUMN_WRITES = sa.text(
+    "SELECT n.nspname || '.' || c.relname, p.priv FROM pg_class c "
+    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+    "CROSS JOIN unnest(CAST(:privs AS text[])) AS p(priv) "
+    "WHERE c.relkind IN ('r', 'p', 'v', 'm', 'f') "
+    "AND n.nspname <> ALL(:system) "
+    "AND n.nspname NOT LIKE 'pg\\_toast%' "
+    "AND has_any_column_privilege(:role, c.oid, p.priv) "
+    "AND NOT has_table_privilege(:role, c.oid, p.priv) "
+    "ORDER BY 1, 2"
+)
+COLUMN_WRITE_PRIVILEGES = ("INSERT", "UPDATE", "REFERENCES")
+
+# Default privileges granted to a role (pg_default_acl), by schema (NULL for
+# global defaults), object type, and privilege.
+DEFAULT_ACLS = sa.text(
+    "SELECT n.nspname, d.defaclobjtype, a.privilege_type "
+    "FROM pg_default_acl d "
+    "LEFT JOIN pg_namespace n ON n.oid = d.defaclnamespace "
+    "CROSS JOIN aclexplode(d.defaclacl) a "
+    "WHERE a.grantee = CAST(:role AS regrole) "
+    "ORDER BY 1, 2, 3"
+)
+
 COLUMNS = sa.text(
     "SELECT attname FROM pg_attribute "
     "WHERE attrelid = CAST(:t AS regclass) AND attnum > 0 AND NOT attisdropped "
@@ -176,6 +204,43 @@ def _column_only_select(conn: sa.Connection, role: str) -> list[str]:
             COLUMN_ONLY_SELECT, {"role": role, "system": list(SYSTEM_SCHEMAS)}
         ).scalars()
     )
+
+
+def _column_write_violations(conn: sa.Connection) -> list[str]:
+    violations = []
+    for role in ROLES:
+        rows = conn.execute(
+            COLUMN_WRITES,
+            {
+                "role": role,
+                "privs": list(COLUMN_WRITE_PRIVILEGES),
+                "system": list(SYSTEM_SCHEMAS),
+            },
+        )
+        violations.extend(
+            f"{role} has column-level {priv} on {table}" for table, priv in rows
+        )
+    return violations
+
+
+def _default_acl_violations(conn: sa.Connection) -> list[str]:
+    """Only biocirv_mcp_ro's SELECT-on-tables defaults in its read schemas are allowed."""
+    violations = []
+    for role in ROLES:
+        for schema, objtype, priv in conn.execute(DEFAULT_ACLS, {"role": role}):
+            allowed = (
+                role == MCP_RO_ROLE
+                and schema in MCP_RO_SCHEMAS
+                and objtype == "r"
+                and priv == "SELECT"
+            )
+            if not allowed:
+                where = f"schema {schema}" if schema else "all schemas"
+                violations.append(
+                    f"{role} has default {priv} privileges "
+                    f"(object type {objtype}) in {where}"
+                )
+    return violations
 
 
 def _attribute_violations(conn: sa.Connection, production: bool) -> list[str]:
@@ -350,6 +415,8 @@ def find_violations(conn: sa.Connection, production: bool = False) -> list[str]:
         + _schema_create_violations(conn)
         + _sequence_violations(conn)
         + _db_setting_violations(conn)
+        + _column_write_violations(conn)
+        + _default_acl_violations(conn)
         + _mcp_ro_violations(conn)
         + _test_cleanup_violations(conn)
     )
