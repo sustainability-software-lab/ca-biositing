@@ -127,7 +127,7 @@ SELECT * FROM resource LIMIT 5;
 
 ### MCP Database Roles (optional)
 
-Migration `0037` creates the `biocirv_mcp_ro` and `biocirv_test_cleanup` roles
+Migration `0038` creates the `biocirv_mcp_ro` and `biocirv_test_cleanup` roles
 without login. To log in as them locally, run after migrating:
 
 ```bash
