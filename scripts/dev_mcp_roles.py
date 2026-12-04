@@ -1,18 +1,25 @@
 """Give the local MCP database roles LOGIN and dev passwords (#602).
 
 Migration 0038 creates biocirv_mcp_ro and biocirv_test_cleanup as NOLOGIN.
-This script enables login on a local database only; it refuses any host other
-than localhost, 127.0.0.1, or the Compose service `db`, and the Cloud SQL proxy
+This script enables login with publicly known dev passwords, so it is meant
+for a local database only. Its guards reduce the risk of hitting anything else
+but cannot prove the server is local: it refuses any host other than
+localhost, 127.0.0.1, or the Compose service `db`, and the Cloud SQL proxy
 ports used for staging (5434) and production (5435). Because a Cloud SQL proxy
 can listen on any local port, it also refuses servers that have the
-cloudsqlsuperuser role or whose current database is not biocirv_db.
+cloudsqlsuperuser role or whose current database is not biocirv_db. A tunnel
+to some other Postgres would still pass, so before changing anything it prints
+the server's address, port, database, and version and asks you to type `yes`.
+--yes skips the prompt; without it, a non-interactive stdin is refused.
 
 Usage:
     pixi run db-mcp-roles-local
+    python scripts/dev_mcp_roles.py --yes
 """
 
 from __future__ import annotations
 
+import argparse
 import os
 import sys
 
@@ -65,6 +72,34 @@ def assert_local_server(conn: sa.Connection) -> None:
         )
 
 
+def confirm_server(conn: sa.Connection, assume_yes: bool) -> bool:
+    address, port, database, version = conn.execute(
+        sa.text(
+            "SELECT inet_server_addr(), inet_server_port(), current_database(), version()"
+        )
+    ).one()
+    print(
+        "About to set dev passwords on:\n"
+        f"  address:  {address or 'unix socket'}\n"
+        f"  port:     {port}\n"
+        f"  database: {database}\n"
+        f"  version:  {version}"
+    )
+    if assume_yes:
+        return True
+    if not sys.stdin.isatty():
+        print(
+            "Refusing to set dev passwords: stdin is not a terminal; "
+            "rerun with --yes to confirm",
+            file=sys.stderr,
+        )
+        return False
+    if input("Type yes to continue: ").strip() != "yes":
+        print("Aborted; no changes made", file=sys.stderr)
+        return False
+    return True
+
+
 def _database_url() -> str:
     url = os.environ.get("DATABASE_URL")
     if url:
@@ -74,7 +109,13 @@ def _database_url() -> str:
     return settings.database_url
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "--yes", action="store_true", help="skip the confirmation prompt"
+    )
+    args = parser.parse_args(argv)
+
     target_env = [v for v in TARGET_ENV_VARS if os.environ.get(v)]
     if target_env:
         raise SystemExit(
@@ -86,6 +127,8 @@ def main() -> int:
     engine = sa.create_engine(url)
     with engine.begin() as conn:
         assert_local_server(conn)
+        if not confirm_server(conn, args.yes):
+            return 1
         existing = set(
             conn.execute(
                 sa.text("SELECT rolname FROM pg_roles WHERE rolname = ANY(:roles)"),
