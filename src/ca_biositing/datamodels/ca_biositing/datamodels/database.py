@@ -11,7 +11,7 @@ from sqlmodel import create_engine, Session
 def _get_engine():
     """Create a SQLModel engine from settings."""
     from .config import settings
-    return create_engine(settings.database_url, echo=False)
+    return create_engine(settings.database_url, echo=False, pool_pre_ping=True)
 
 
 # Lazy initialization of engine to avoid import-time hangs
