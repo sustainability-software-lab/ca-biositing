@@ -686,11 +686,12 @@ def refresh_all_views(engine, log_summary=False):
 
         # 3. Refresh biocirv_public schema views.
         from ca_biositing.datamodels.biocirv_public_views import (
+            BIOCIRV_PUBLIC_GEOSPATIAL_VIEW_NAMES,
             BIOCIRV_PUBLIC_SCHEMA,
             BIOCIRV_PUBLIC_VIEW_NAMES,
         )
 
-        for view_name in BIOCIRV_PUBLIC_VIEW_NAMES:
+        for view_name in (*BIOCIRV_PUBLIC_VIEW_NAMES, *BIOCIRV_PUBLIC_GEOSPATIAL_VIEW_NAMES):
             before_count = conn.execute(
                 text(f"SELECT COUNT(*) FROM {BIOCIRV_PUBLIC_SCHEMA}.{view_name}")
             ).scalar()
