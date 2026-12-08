@@ -8,5 +8,11 @@ scheme `YYYY.M.D`.
 
 ## [Unreleased]
 
+### Added
+
+- `ca_biositing.datamodels.config` auto-detects Docker vs. local execution: the
+  Postgres host defaults to `localhost` outside Docker, and a `DATABASE_URL`
+  using the Compose host `db` is rewritten to `localhost:POSTGRES_PORT`.
+
 [Unreleased]:
   https://github.com/sustainability-software-lab/ca-biositing/commits/main

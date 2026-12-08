@@ -635,5 +635,86 @@ class TestDeploymentReadiness:
         assert "line_buffering" in source
 
 
+class TestResidueFactorMetadataTransform:
+    """Tests for issue #511 provenance and physical-basis columns in transform_residue_factor."""
+
+    def test_transform_parses_511_metadata_columns(self):
+        from ca_biositing.pipeline.etl.transform.resource_information.residue_factor import (
+            transform_residue_factor,
+        )
+
+        raw_df = pd.DataFrame(
+            [
+                {
+                    "resource": "corn stover whole",
+                    "factor_type": "weight",
+                    "factor_min": "0.75",
+                    "factor_max": "1.00",
+                    "factor_mid": "0.875",
+                    "prune_trim_yield": "null",
+                    "moisture_content": "0.14",
+                    "processing_share": "1.00",
+                    "collectible_fraction": "0.35",
+                    "is_substream": "FALSE",
+                    "retention_basis": "Muth et al. (2013) Table 4 MRH (35%)",
+                    "basis_description": "",
+                    "citation_doi_or_url": "https://doi.org/10.1016/J.ApEnergy.2012.07.028",
+                    "literature_citation": "Muth, Bryden & Nelson (2013) Applied Energy 102:403-417",
+                    "notes": "gross dry basis",
+                },
+                {
+                    "resource": "corn stover cobs",
+                    "factor_type": "weight",
+                    "factor_min": "0.11",
+                    "factor_max": "0.15",
+                    "factor_mid": "0.13",
+                    "prune_trim_yield": "null",
+                    "moisture_content": "0.14",
+                    "processing_share": "1.00",
+                    "collectible_fraction": "0.22",
+                    "is_substream": "TRUE",
+                    "retention_basis": "Muth et al. (2013) Table 4 HGC (22%)",
+                    "basis_description": "Explicit Basis Preserved",
+                    "citation_doi_or_url": "https://example.org/CaseSensitive/Path.pdf",
+                    "literature_citation": "Pordesimo et al. (2004)",
+                    "notes": "substream",
+                },
+            ]
+        )
+
+        def fake_normalize(df, cols):
+            out = df.copy()
+            out["resource_id"] = [5, 23]
+            return [out]
+
+        mock_session = MagicMock()
+        mock_session.__enter__.return_value = mock_session
+        mock_session.execute.return_value.all.return_value = [
+            (5, "corn stover whole"),
+            (23, "corn stover cobs"),
+        ]
+
+        with patch(
+            "ca_biositing.pipeline.etl.transform.resource_information.residue_factor.normalize_dataframes",
+            side_effect=fake_normalize,
+        ), patch("sqlalchemy.orm.Session", return_value=mock_session):
+            result = transform_residue_factor.fn(raw_df)
+
+        assert result is not None
+        assert len(result) == 2
+        assert result.loc[0, "moisture_content"] == Decimal("0.14")
+        assert result.loc[0, "processing_share"] == Decimal("1.00")
+        assert result.loc[0, "collectible_fraction"] == Decimal("0.35")
+        assert bool(result.loc[0, "is_substream"]) is False
+        assert bool(result.loc[1, "is_substream"]) is True
+        assert result.loc[1, "collectible_fraction"] == Decimal("0.22")
+        # Exact case preservation & per-row retention_basis -> basis_description fallback
+        assert result.loc[0, "basis_description"] == "Muth et al. (2013) Table 4 MRH (35%)"
+        assert result.loc[1, "basis_description"] == "Explicit Basis Preserved"
+        assert result.loc[0, "citation_doi_or_url"] == "https://doi.org/10.1016/J.ApEnergy.2012.07.028"
+        assert result.loc[1, "citation_doi_or_url"] == "https://example.org/CaseSensitive/Path.pdf"
+        assert result.loc[0, "literature_citation"] == "Muth, Bryden & Nelson (2013) Applied Energy 102:403-417"
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])

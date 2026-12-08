@@ -23,6 +23,11 @@ from .data_portal_views.common import (
     get_qc_status_filter,
     get_resource_filter,
     get_provider_filter,
+    get_experiment_filter,
+    get_replicate_rsd_stats_subquery,
+    get_linked_parameter_rsd_cascade_subquery,
+    get_linked_parameter_rsd_pass_clause,
+    normalize_parameter_name_expr,
     log_filter_summary,
     PROXIMATE_SUM_MIN,
     PROXIMATE_SUM_MAX,
@@ -46,6 +51,7 @@ from .models import (
     Parameter,
     Unit,
     DimensionType,
+    Experiment,
     # Aim1 record models
     ProximateRecord,
     UltimateRecord,
@@ -107,6 +113,87 @@ LANDIQ_TILESET_VIEW = (
 # --- 3. analysis_data_view ---
 AnalysisDimensionUnit = aliased(Unit, name="analysis_du")
 
+_analysis_experiment_id_expr = func.coalesce(
+    ProximateRecord.experiment_id,
+    UltimateRecord.experiment_id,
+    CompositionalRecord.experiment_id,
+    IcpRecord.experiment_id,
+    XrfRecord.experiment_id,
+    CalorimetryRecord.experiment_id,
+    XrdRecord.experiment_id,
+    FermentationRecord.experiment_id,
+    PretreatmentRecord.experiment_id,
+)
+
+_analysis_prepared_sample_id_expr = func.coalesce(
+    ProximateRecord.prepared_sample_id,
+    UltimateRecord.prepared_sample_id,
+    CompositionalRecord.prepared_sample_id,
+    IcpRecord.prepared_sample_id,
+    XrfRecord.prepared_sample_id,
+    CalorimetryRecord.prepared_sample_id,
+    XrdRecord.prepared_sample_id,
+    FermentationRecord.prepared_sample_id,
+    PretreatmentRecord.prepared_sample_id,
+)
+
+_analysis_type_norm_expr = case(
+    (func.lower(Observation.record_type).in_(["proximate analysis", "proximate_analysis"]), "proximate"),
+    (func.lower(Observation.record_type).in_(["ultimate analysis", "ultimate_analysis"]), "ultimate"),
+    (func.lower(Observation.record_type).in_(["compositional analysis", "compositional_analysis"]), "compositional"),
+    (func.lower(Observation.record_type).in_(["icp analysis", "icp_analysis", "icp-oes", "icp-ms"]), "icp"),
+    (func.lower(Observation.record_type).in_(["xrf analysis", "xrf_analysis"]), "xrf"),
+    (func.lower(Observation.record_type).in_(["calorimetry analysis", "calorimetry_analysis"]), "calorimetry"),
+    (func.lower(Observation.record_type).in_(["xrd analysis", "xrd_analysis"]), "xrd"),
+    (func.lower(Observation.record_type) == "fermentation", "fermentation"),
+    (func.lower(Observation.record_type) == "pretreatment", "pretreatment"),
+    else_=func.lower(Observation.record_type),
+)
+
+_analysis_qc_pass_expr = func.coalesce(
+    ProximateRecord.qc_pass,
+    UltimateRecord.qc_pass,
+    CompositionalRecord.qc_pass,
+    IcpRecord.qc_pass,
+    XrfRecord.qc_pass,
+    CalorimetryRecord.qc_pass,
+    XrdRecord.qc_pass,
+    FermentationRecord.qc_pass,
+    PretreatmentRecord.qc_pass,
+    "pass",  # Default to pass if no record found
+)
+
+# Per-schema Aim 2 condition key so distinct treatments are never pooled in RSD calculations
+_analysis_aim2_condition_key = case(
+    (
+        func.lower(Observation.record_type) == "fermentation",
+        func.concat(
+            func.coalesce(cast(FermentationRecord.strain_id, String), ""),
+            literal("|"),
+            func.coalesce(cast(FermentationRecord.pretreatment_method_id, String), ""),
+            literal("|"),
+            func.coalesce(cast(FermentationRecord.pretreatment_setup_id, String), ""),
+            literal("|"),
+            func.coalesce(cast(FermentationRecord.eh_method_id, String), ""),
+            literal("|"),
+            func.coalesce(cast(FermentationRecord.eh_method_id_new, String), ""),
+            literal("|"),
+            func.coalesce(cast(FermentationRecord.bioconversion_method_id, String), ""),
+        ),
+    ),
+    (
+        func.lower(Observation.record_type) == "pretreatment",
+        func.concat(
+            func.coalesce(cast(PretreatmentRecord.pretreatment_method_id, String), ""),
+            literal("|"),
+            func.coalesce(cast(PretreatmentRecord.eh_method_id, String), ""),
+            literal("|"),
+            func.coalesce(cast(PretreatmentRecord.temperature, String), ""),
+        ),
+    ),
+    else_=literal(None),
+)
+
 # Base query for analysis data including all potential record columns needed for filtering
 _analysis_base = (
     select(
@@ -116,52 +203,17 @@ _analysis_base = (
         Resource.id.label("resource_id"),
         func.lower(Resource.name).label("resource_name"),
         LocationAddress.geography_id.label("geoid"),
-        case(
-            (func.lower(Parameter.name) == "ash", "ash solids"),
-            else_=func.lower(Parameter.name)
-        ).label("parameter"),
+        normalize_parameter_name_expr(func.lower(Parameter.name), map_ash_to_ash_solids=True).label("parameter"),
         Observation.value,
         func.lower(Unit.name).label("unit"),
         func.lower(DimensionType.name).label("dimension"),
         Observation.dimension_value,
         func.lower(AnalysisDimensionUnit.name).label("dimension_unit"),
-        func.coalesce(
-            ProximateRecord.experiment_id,
-            UltimateRecord.experiment_id,
-            CompositionalRecord.experiment_id,
-            IcpRecord.experiment_id,
-            XrfRecord.experiment_id,
-            CalorimetryRecord.experiment_id,
-            XrdRecord.experiment_id,
-            FermentationRecord.experiment_id,
-            PretreatmentRecord.experiment_id,
-        ).label("experiment_id"),
-        # Normalized analysis type for filtering
-        case(
-            (func.lower(Observation.record_type).in_(["proximate analysis", "proximate_analysis"]), "proximate"),
-            (func.lower(Observation.record_type).in_(["ultimate analysis", "ultimate_analysis"]), "ultimate"),
-            (func.lower(Observation.record_type).in_(["compositional analysis", "compositional_analysis"]), "compositional"),
-            (func.lower(Observation.record_type).in_(["icp analysis", "icp_analysis", "icp-oes", "icp-ms"]), "icp"),
-            (func.lower(Observation.record_type).in_(["xrf analysis", "xrf_analysis"]), "xrf"),
-            (func.lower(Observation.record_type).in_(["calorimetry analysis", "calorimetry_analysis"]), "calorimetry"),
-            (func.lower(Observation.record_type).in_(["xrd analysis", "xrd_analysis"]), "xrd"),
-            (func.lower(Observation.record_type) == "fermentation", "fermentation"),
-            (func.lower(Observation.record_type) == "pretreatment", "pretreatment"),
-            else_=func.lower(Observation.record_type)
-        ).label("analysis_type_norm"),
-        # QC flags
-        func.coalesce(
-            ProximateRecord.qc_pass,
-            UltimateRecord.qc_pass,
-            CompositionalRecord.qc_pass,
-            IcpRecord.qc_pass,
-            XrfRecord.qc_pass,
-            CalorimetryRecord.qc_pass,
-            XrdRecord.qc_pass,
-            FermentationRecord.qc_pass,
-            PretreatmentRecord.qc_pass,
-            "pass" # Default to pass if no record found
-        ).label("qc_pass")
+        _analysis_experiment_id_expr.label("experiment_id"),
+        _analysis_prepared_sample_id_expr.label("prepared_sample_id"),
+        _analysis_aim2_condition_key.label("aim2_condition_key"),
+        _analysis_type_norm_expr.label("analysis_type_norm"),
+        _analysis_qc_pass_expr.label("qc_pass"),
     )
     .join(Parameter, Observation.parameter_id == Parameter.id)
     .join(Unit, Observation.unit_id == Unit.id)
@@ -217,21 +269,8 @@ _analysis_base = (
         (func.lower(Observation.record_id) == func.lower(PretreatmentRecord.record_id))
         & (func.lower(Observation.record_type) == "pretreatment"),
     )
-    .outerjoin(
-        PreparedSample,
-        PreparedSample.id
-        == func.coalesce(
-            ProximateRecord.prepared_sample_id,
-            UltimateRecord.prepared_sample_id,
-            CompositionalRecord.prepared_sample_id,
-            IcpRecord.prepared_sample_id,
-            XrfRecord.prepared_sample_id,
-            CalorimetryRecord.prepared_sample_id,
-            XrdRecord.prepared_sample_id,
-            FermentationRecord.prepared_sample_id,
-            PretreatmentRecord.prepared_sample_id,
-        ),
-    )
+    .outerjoin(Experiment, Experiment.id == _analysis_experiment_id_expr)
+    .outerjoin(PreparedSample, PreparedSample.id == _analysis_prepared_sample_id_expr)
     .outerjoin(FieldSample, FieldSample.id == PreparedSample.field_sample_id)
     .outerjoin(
         Resource,
@@ -256,20 +295,53 @@ _analysis_base = (
             func.lower(Observation.record_type).notin_(
                 ["usda_census_record", "usda_survey_record"]
             ),
-            get_provider_filter(Provider)
+            get_provider_filter(Provider),
+            get_experiment_filter(Experiment),
+            get_qc_status_filter(_analysis_qc_pass_expr),
+            get_ultimate_filter(_analysis_type_norm_expr, Parameter.name, Observation.value),
+            get_icp_filter(_analysis_type_norm_expr, Unit.name, Observation.value),
         )
     )
-).subquery()
+).cte("analysis_base")
 
-# Apply QC filtering
+# Apply QC sum constraints on pre-RSD QC-passing rows
 _qc_stats = get_sum_constraints_subquery(
     select(
         _analysis_base.c.resource_id,
         _analysis_base.c.experiment_id,
         _analysis_base.c.analysis_type_norm.label("analysis_type"),
         _analysis_base.c.parameter.label("parameter_name"),
-        _analysis_base.c.value
+        _analysis_base.c.value,
     ).subquery()
+)
+
+# Apply replicate-set RSD > 20% filter + linked-parameter proximate/compositional cascades
+_analysis_rsd_stats = get_replicate_rsd_stats_subquery(
+    _analysis_base,
+    group_col_names=(
+        "resource_id",
+        "prepared_sample_id",
+        "experiment_id",
+        "analysis_type_norm",
+        "parameter",
+        "unit",
+        "dimension",
+        "dimension_value",
+        "aim2_condition_key",
+    ),
+    analysis_type_col_name="analysis_type_norm",
+    unit_col_name="unit",
+    subquery_name="analysis_rsd_stats",
+    use_cte=True,
+)
+
+_analysis_rsd_cascade = get_linked_parameter_rsd_cascade_subquery(
+    _analysis_rsd_stats,
+    panel_col_names=("resource_id", "prepared_sample_id", "experiment_id", "analysis_type_norm"),
+    analysis_type_col_name="analysis_type_norm",
+    parameter_col_name="parameter",
+    subquery_name="analysis_rsd_cascade",
+    use_cte=True,
 )
 
 ANALYSIS_DATA_VIEW = (
@@ -293,19 +365,42 @@ ANALYSIS_DATA_VIEW = (
         _qc_stats,
         and_(
             _analysis_base.c.resource_id == _qc_stats.c.resource_id,
-            func.coalesce(_analysis_base.c.experiment_id, -1) == func.coalesce(_qc_stats.c.experiment_id, -1),
-            _analysis_base.c.analysis_type_norm == _qc_stats.c.analysis_type
-        )
+            _analysis_base.c.experiment_id.is_not_distinct_from(_qc_stats.c.experiment_id),
+            _analysis_base.c.analysis_type_norm == _qc_stats.c.analysis_type,
+        ),
+    )
+    .outerjoin(
+        _analysis_rsd_stats,
+        and_(
+            _analysis_base.c.resource_id.is_not_distinct_from(_analysis_rsd_stats.c.resource_id),
+            _analysis_base.c.prepared_sample_id.is_not_distinct_from(_analysis_rsd_stats.c.prepared_sample_id),
+            _analysis_base.c.experiment_id.is_not_distinct_from(_analysis_rsd_stats.c.experiment_id),
+            _analysis_base.c.analysis_type_norm.is_not_distinct_from(_analysis_rsd_stats.c.analysis_type_norm),
+            _analysis_base.c.parameter.is_not_distinct_from(_analysis_rsd_stats.c.parameter),
+            _analysis_base.c.unit.is_not_distinct_from(_analysis_rsd_stats.c.unit),
+            _analysis_base.c.dimension.is_not_distinct_from(_analysis_rsd_stats.c.dimension),
+            _analysis_base.c.dimension_value.is_not_distinct_from(_analysis_rsd_stats.c.dimension_value),
+            _analysis_base.c.aim2_condition_key.is_not_distinct_from(_analysis_rsd_stats.c.aim2_condition_key),
+        ),
+    )
+    .outerjoin(
+        _analysis_rsd_cascade,
+        and_(
+            _analysis_base.c.resource_id.is_not_distinct_from(_analysis_rsd_cascade.c.resource_id),
+            _analysis_base.c.prepared_sample_id.is_not_distinct_from(_analysis_rsd_cascade.c.prepared_sample_id),
+            _analysis_base.c.experiment_id.is_not_distinct_from(_analysis_rsd_cascade.c.experiment_id),
+            _analysis_base.c.analysis_type_norm.is_not_distinct_from(_analysis_rsd_cascade.c.analysis_type_norm),
+        ),
     )
     .where(
         and_(
             get_resource_filter(Resource),
-            get_qc_status_filter(_analysis_base.c.qc_pass),
-            get_ultimate_filter(_analysis_base.c.analysis_type_norm, _analysis_base.c.parameter, _analysis_base.c.value),
-            # ICP ppm cap (issue #476): previously applied only in
-            # mv_biomass_composition.py; adding it here brings the two
-            # schemas into agreement.
-            get_icp_filter(_analysis_base.c.analysis_type_norm, _analysis_base.c.unit, _analysis_base.c.value),
+            func.coalesce(_analysis_rsd_stats.c.rsd_fail, 0) == 0,
+            get_linked_parameter_rsd_pass_clause(
+                _analysis_base.c.analysis_type_norm,
+                _analysis_base.c.parameter,
+                _analysis_rsd_cascade,
+            ),
             or_(
                 # For proximate: apply sum filter (PROXIMATE_SUM_MIN-MAX) or no data
                 and_(
@@ -314,9 +409,9 @@ ANALYSIS_DATA_VIEW = (
                         _qc_stats.c.proximate_sum == 0,
                         and_(
                             _qc_stats.c.proximate_sum >= PROXIMATE_SUM_MIN,
-                            _qc_stats.c.proximate_sum <= PROXIMATE_SUM_MAX
-                        )
-                    )
+                            _qc_stats.c.proximate_sum <= PROXIMATE_SUM_MAX,
+                        ),
+                    ),
                 ),
                 # For compositional: apply sum filter (COMPOSITIONAL_SUM_MIN-MAX) or no data
                 and_(
@@ -325,13 +420,13 @@ ANALYSIS_DATA_VIEW = (
                         _qc_stats.c.compositional_sum == 0,
                         and_(
                             _qc_stats.c.compositional_sum >= COMPOSITIONAL_SUM_MIN,
-                            _qc_stats.c.compositional_sum <= COMPOSITIONAL_SUM_MAX
-                        )
-                    )
+                            _qc_stats.c.compositional_sum <= COMPOSITIONAL_SUM_MAX,
+                        ),
+                    ),
                 ),
                 # For all other analysis types: no filtering, include all
-                _analysis_base.c.analysis_type_norm.notin_(["proximate", "compositional"])
-            )
+                _analysis_base.c.analysis_type_norm.notin_(["proximate", "compositional"]),
+            ),
         )
     )
 )
@@ -588,5 +683,29 @@ def refresh_all_views(engine, log_summary=False):
             if log_summary:
                 after_count = conn.execute(text(f"SELECT COUNT(*) FROM data_portal.{view_name}")).scalar()
                 log_filter_summary(f"data_portal.{view_name}", before_count, after_count)
+
+        # 3. Refresh biocirv_public schema views.
+        from ca_biositing.datamodels.biocirv_public_views import (
+            BIOCIRV_PUBLIC_SCHEMA,
+            BIOCIRV_PUBLIC_VIEW_NAMES,
+        )
+
+        for view_name in BIOCIRV_PUBLIC_VIEW_NAMES:
+            before_count = conn.execute(
+                text(f"SELECT COUNT(*) FROM {BIOCIRV_PUBLIC_SCHEMA}.{view_name}")
+            ).scalar()
+            conn.execute(
+                text(f"REFRESH MATERIALIZED VIEW CONCURRENTLY {BIOCIRV_PUBLIC_SCHEMA}.{view_name}")
+            )
+            after_count = conn.execute(
+                text(f"SELECT COUNT(*) FROM {BIOCIRV_PUBLIC_SCHEMA}.{view_name}")
+            ).scalar()
+            if before_count and before_count > 0 and after_count == 0:
+                print(
+                    f"[WARNING] {BIOCIRV_PUBLIC_SCHEMA}.{view_name} dropped from "
+                    f"{before_count} to 0 rows — check MAX_ETL_LOAD_DATE and QC filters!"
+                )
+            if log_summary:
+                log_filter_summary(f"{BIOCIRV_PUBLIC_SCHEMA}.{view_name}", before_count, after_count)
 
         conn.commit()

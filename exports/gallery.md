@@ -17,7 +17,7 @@ record-observation rows across all 10 Aim 1 and Aim 2 database tables
 (Proximate, Compositional, Ultimate, XRD, Calorimetry, ICP, XRF, Pretreatment,
 Fermentation, and Gasification)._
 
-> **Sources:**
+> **Sources:** >
 > [`analysis/metadata/resource_insights_engine.py`](analysis/metadata/resource_insights_engine.py),
 > [`analysis/metadata/resource_analysis_dashboard.py`](analysis/metadata/resource_analysis_dashboard.py),
 > [`analysis/metadata/resource_explorer_dashboard.py`](analysis/metadata/resource_explorer_dashboard.py),
@@ -29,7 +29,7 @@ Fermentation, and Gasification)._
 analytical records in the database across different analysis types
 (Compositional, ICP, Proximate, etc.)._
 
-> **Source:**
+> **Source:** >
 > [`analysis/metadata/data_summary_viz.py`](analysis/metadata/data_summary_viz.py)
 > | **Generated:** 2026-06-26 20:10 UTC
 
@@ -38,7 +38,7 @@ analytical records in the database across different analysis types
 ![Aim 2 Record Counts](plots/metadata/aim2_record_counts.png) _Counts of
 processing records for Fermentation and Gasification experiments._
 
-> **Source:**
+> **Source:** >
 > [`analysis/metadata/data_summary_viz.py`](analysis/metadata/data_summary_viz.py)
 > | **Generated:** 2026-06-26 20:10 UTC
 
@@ -48,7 +48,7 @@ processing records for Fermentation and Gasification experiments._
 _Comparison between raw data entries and those that successfully passed Quality
 Control (QC) filters for the data portal views._
 
-> **Source:**
+> **Source:** >
 > [`analysis/metadata/data_summary_viz.py`](analysis/metadata/data_summary_viz.py)
 > | **Generated:** 2026-06-26 20:10 UTC
 
@@ -58,7 +58,7 @@ Control (QC) filters for the data portal views._
 scatter plot showing the relationship between Xylan and Glucan content across
 various biomass resources. Almond-based resources are highlighted in gold._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/biomass_xylan_glucan_viz.py`](analysis/composition/biomass_xylan_glucan_viz.py)
 > | **Generated:** 2026-06-26 20:10 UTC
 
@@ -68,7 +68,7 @@ various biomass resources. Almond-based resources are highlighted in gold._
 plot showing the distribution and variance of elemental concentrations from XRF
 analysis across various biomass resources._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/xrf_distribution_viz.py`](analysis/composition/xrf_distribution_viz.py)
 > | **Generated:** 2026-06-26 20:30 UTC
 
@@ -79,7 +79,7 @@ _Detailed distribution of Silicon (Si) and Potassium (K) concentrations from XRF
 analysis. Rice hulls and wheat straw are highlighted in neon green to showcase
 their significantly higher silica content._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/xrf_si_k_distribution_viz.py`](analysis/composition/xrf_si_k_distribution_viz.py)
 > | **Generated:** 2026-06-26 20:43 UTC
 
@@ -90,7 +90,7 @@ their significantly higher silica content._
 scatter plot of Glucan vs Xylan vs Lignin content for various biomass resources.
 Sweet potato culls are highlighted in orange._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/biomass_composition_3d_viz.py`](analysis/composition/biomass_composition_3d_viz.py)
 > | **Generated:** 2026-06-26 20:51 UTC
 
@@ -100,7 +100,7 @@ Sweet potato culls are highlighted in orange._
 choropleth heatmap showing strawberry acreage (bearing and non-bearing) by
 California county, based on USDA Census 2022 data._
 
-> **Source:**
+> **Source:** >
 > [`analysis/geospatial/strawberry_acreage_heatmap.py`](analysis/geospatial/strawberry_acreage_heatmap.py)
 > | **Generated:** 2026-06-26 21:07 UTC
 
@@ -112,7 +112,7 @@ _Violin plot showing the distribution of key biomass composition parameters
 (Xylan, Glucan, Arabinan, Lignin, Moisture, Ash Solids, Volatile Solids) across
 all resources._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/biomass_composition_distribution.py`](analysis/composition/biomass_composition_distribution.py)
 > | **Generated:** 2026-06-27 02:46 UTC
 
@@ -124,7 +124,7 @@ _Violin plot showing the distribution of aggregated biomass composition averages
 from the `data_portal` schema. Includes Xylan, Glucan, Arabinan, Lignin,
 Moisture, Ash Solids, and Volatile Solids._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/portal_biomass_composition_distribution.py`](analysis/composition/portal_biomass_composition_distribution.py)
 > | **Generated:** 2026-06-27 03:28 UTC
 
@@ -136,7 +136,7 @@ _Multi-dimensional interactive dashboard of individual proximate analysis data
 points. Features cross-filtering by Resource, Ag Product, Provider, QC Status,
 and **Data Status** (Raw vs. Portal Compliant) using sidebar selectors._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/proximate_distribution_viz.py`](analysis/composition/proximate_distribution_viz.py)
 > | **Generated:** 2026-06-27 17:20 UTC
 
@@ -147,7 +147,7 @@ _Interactive dashboard for compositional analysis data points, including glucan,
 xylan, and lignin. Features portal compliance filtering based on 40-105% dry
 weight sum._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/compositional_distribution_viz.py`](analysis/composition/compositional_distribution_viz.py)
 > | **Generated:** 2026-06-27 20:00 UTC
 
@@ -157,7 +157,7 @@ weight sum._
 _Interactive dashboard for ultimate analysis (C, H, N, O, S). Features whitelist
 parameter filtering and 100% value constraints._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/ultimate_distribution_viz.py`](analysis/composition/ultimate_distribution_viz.py)
 > | **Generated:** 2026-06-27 20:00 UTC
 
@@ -167,7 +167,7 @@ parameter filtering and 100% value constraints._
 _Interactive dashboard for ICP-OES elemental analysis. Features unit-based
 filtering (ppm) and 500,000 ppm threshold for portal compliance._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/icp_distribution_viz.py`](analysis/composition/icp_distribution_viz.py)
 > | **Generated:** 2026-06-27 20:00 UTC
 
@@ -176,7 +176,7 @@ filtering (ppm) and 500,000 ppm threshold for portal compliance._
 [Interactive Visualization](plots/composition/xrf_distribution.html)
 _Interactive dashboard for XRF analysis data distribution across resources._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/xrf_distribution_viz.py`](analysis/composition/xrf_distribution_viz.py)
 > | **Generated:** 2026-06-27 20:00 UTC
 
@@ -185,7 +185,7 @@ _Interactive dashboard for XRF analysis data distribution across resources._
 [Interactive Visualization](plots/composition/xrd_distribution.html)
 _Interactive dashboard for XRD analysis data distribution._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/xrd_distribution_viz.py`](analysis/composition/xrd_distribution_viz.py)
 > | **Generated:** 2026-06-27 20:00 UTC
 
@@ -196,7 +196,7 @@ _Interactive dashboard for Aim 2 fermentation data. Features sugar consumption
 consistency validation, yield percentage constraints, and cross-filtering by Ag
 Product and Provider._
 
-> **Source:**
+> **Source:** >
 > [`analysis/conversion/fermentation_distribution_viz.py`](analysis/conversion/fermentation_distribution_viz.py)
 > | **Generated:** 2026-06-28 20:58 UTC
 
@@ -207,7 +207,7 @@ _Interactive dashboard for Aim 2 pretreatment analysis data. Features
 multi-dimensional cross-filtering by Resource, Provider, and Pretreatment Method
 (Experiment)._
 
-> **Source:**
+> **Source:** >
 > [`analysis/conversion/pretreatment_distribution_viz.py`](analysis/conversion/pretreatment_distribution_viz.py)
 > | **Generated:** 2026-07-08 19:15 UTC
 
@@ -220,7 +220,7 @@ and Prepared Sample. Includes a scatter plot with shape indicating pretreatment
 method and color indicating prepared sample, along with a strip plot to clearly
 visualize variance within sample/method replicates._
 
-> **Source:**
+> **Source:** >
 > [`analysis/conversion/pretreatment_variance_viz.py`](analysis/conversion/pretreatment_variance_viz.py)
 > | **Generated:** 2026-08-17 16:50 UTC
 
@@ -230,7 +230,7 @@ visualize variance within sample/method replicates._
 _Interactive dashboard for Aim 2 gasification data distribution across reactor
 types. Now includes filtering by Ag Product and Provider._
 
-> **Source:**
+> **Source:** >
 > [`analysis/conversion/gasification_distribution_viz.py`](analysis/conversion/gasification_distribution_viz.py)
 > | **Generated:** 2026-06-28 20:58 UTC
 
@@ -249,7 +249,7 @@ distribution of observations by analysis type, sample/supplier counts for top
 resources, and a hierarchical breakdown of resource classifications and primary
 products._
 
-> **Source:**
+> **Source:** >
 > [`analysis/metadata/database_metadata_dashboard.py`](analysis/metadata/database_metadata_dashboard.py)
 > | **Generated:** 2026-06-28 19:27 UTC
 
@@ -260,7 +260,7 @@ diagram showing the flow of samples from Resource through Field Sample and
 Prepared Sample to final Analysis records. Flows are color-coded by Primary Ag
 Product._
 
-> **Source:**
+> **Source:** >
 > [`analysis/sample_lineage_flow_viz.py`](analysis/sample_lineage_flow_viz.py)
 
 ## Biomass Composition: Moisture vs Ash
@@ -270,7 +270,7 @@ comparison of moisture and ash content across all biomass resources. Almond
 residues are highlighted in yellow to show their specific positioning relative
 to other feedstocks._
 
-> **Source:**
+> **Source:** >
 > [`analysis/composition/moisture_vs_ash_viz.py`](analysis/composition/moisture_vs_ash_viz.py)
 > | **Generated:** 2026-07-08 20:13 UTC
 
@@ -286,6 +286,6 @@ from `data_portal.mv_biomass_volume_estimate` and
 (`data/static/ca_counties.geojson`) and `EPSG:3310`
 (`data/static/ca_counties_svg.json`) county boundary assets._
 
-> **Source:**
+> **Source:** >
 > [`analysis/geospatial/nsjv_almond_hull_production_map.py`](analysis/geospatial/nsjv_almond_hull_production_map.py)
 > | **Generated:** 2026-10-15 17:46 UTC

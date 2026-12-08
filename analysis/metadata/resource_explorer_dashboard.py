@@ -266,6 +266,9 @@ def fetch_all_resource_data() -> dict:
             LEFT JOIN decon_vessel v ON ar.vessel_id = v.id
             LEFT JOIN strain st ON ar.strain_id = st.id
             LEFT JOIN bioconversion_method bm ON ar.bioconv_id = bm.id
+            WHERE ar.analysis_type != 'ICP Elemental Analysis'
+               OR o.value IS NULL
+               OR LOWER(u.name) = 'ppm'
             ORDER BY COALESCE(r.name, r_via_ps.name, 'Unassigned'), ar.analysis_type, ar.record_id
             """
         )
@@ -523,6 +526,7 @@ def build_full_dashboard_html(payload: dict) -> str:
             <label for="flt-explorer-flag-type" class="block text-[11px] text-[var(--muted-foreground)] font-medium mb-1">Flag Type:</label>
             <select id="flt-explorer-flag-type" onchange="onExplorerFlagTypeChange(this.value)" class="w-full bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded px-2 py-1 text-xs focus:outline-none">
               <option value="all" selected>All Records / Groups</option>
+              <option value="rsd_le_20">RSD &le; 20% Only (Hide High RSD)</option>
               <option value="active">Active Flagged Only</option>
               <option value="dixon">Dixon's Q Outlier</option>
               <option value="rsd_gt_10">RSD &gt; 10%</option>
@@ -555,10 +559,18 @@ def build_full_dashboard_html(payload: dict) -> str:
         <div class="space-y-2.5">
           <h2 class="text-[11px] font-bold uppercase tracking-wider text-[#00B5E2]">Additional Filters</h2>
 
-          <label class="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] cursor-pointer">
+          <label class="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded bg-[var(--card)] border border-red-500/35 cursor-pointer" title="Exclude replicate groups with within-group RSD > 20% (retains n=1 singletons and trace-suppressed groups)">
+            <span class="flex items-center gap-1.5">
+              <input id="chk-explorer-hide-high-rsd" type="checkbox" onchange="toggleHideHighRsd(this.checked)" class="rounded" />
+              <span class="font-medium">Hide RSD &gt; 20%</span>
+            </span>
+            <span id="explorer-high-rsd-count-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-red-500/10 text-red-500 border border-red-500/30">0 high RSD</span>
+          </label>
+
+          <label class="flex items-center justify-between gap-1.5 px-2 py-1.5 rounded bg-[var(--card)] border border-[var(--border)] cursor-pointer" title="Suppress high-RSD and outlier flags on low-abundance elemental data (&lt;100 ppm for ICP/XRF) and trace sugars">
             <span class="flex items-center gap-1.5">
               <input id="chk-explorer-suppress-trace" type="checkbox" checked onchange="toggleSuppressTrace(this.checked)" class="rounded" />
-              <span>Suppress trace flags</span>
+              <span>Suppress trace flags (&lt;100 ppm)</span>
             </span>
             <span id="explorer-suppressed-count-badge" class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--background)] text-[var(--muted-foreground)] border border-[var(--border)]">0 suppressed</span>
           </label>
@@ -1322,10 +1334,43 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
     let exportRows = [];
     let activeSeriesMap = {};
     let activeCompareDimension = 'method';
+    let hideHighRsd = false;
+    let highRsdGroupMap = new Map();
     const state = { zoomBounds: null };
     window.state = state;
     const brush = { active: false, startX: 0, startY: 0, curX: 0, curY: 0, suppressNextClick: false };
     let lastPlotTransform = null;
+
+    function getActiveHighRsdGroupInfo(groupKey) {
+      if (explorerBlindMode || !groupKey) return null;
+      return highRsdGroupMap.get(groupKey) || null;
+    }
+
+    function drawHighRsdHalo(ctx, x, y, radius) {
+      ctx.save();
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([2.5, 2]);
+      ctx.beginPath();
+      ctx.arc(x, y, radius + 3.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function toggleHideHighRsd(checked) {
+      hideHighRsd = !!checked;
+      const chk = document.getElementById('chk-explorer-hide-high-rsd');
+      if (chk && chk.checked !== hideHighRsd) chk.checked = hideHighRsd;
+      const fltFlagEl = document.getElementById('flt-explorer-flag-type');
+      if (hideHighRsd && explorerFlagType === 'rsd_gt_20') {
+        explorerFlagType = 'all';
+        if (fltFlagEl) fltFlagEl.value = 'all';
+      } else if (!hideHighRsd && explorerFlagType === 'rsd_le_20') {
+        explorerFlagType = 'all';
+        if (fltFlagEl) fltFlagEl.value = 'all';
+      }
+      applyFilters({ push: false });
+    }
 
     function renderPlot() {
       renderCurrentView();
@@ -1342,6 +1387,14 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
 
     function onExplorerFlagTypeChange(val) {
       explorerFlagType = val || 'all';
+      const chk = document.getElementById('chk-explorer-hide-high-rsd');
+      if (explorerFlagType === 'rsd_le_20') {
+        hideHighRsd = true;
+        if (chk) chk.checked = true;
+      } else if (explorerFlagType === 'rsd_gt_20') {
+        hideHighRsd = false;
+        if (chk) chk.checked = false;
+      }
       applyFilters({ push: false });
     }
 
@@ -2170,6 +2223,8 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
         if (yRangeMode && yRangeMode !== 'auto') params.set('y_range', yRangeMode);
         if (repPlotMode && repPlotMode !== 'individual') params.set('rep_mode', repPlotMode);
         if (explorerFlagType && explorerFlagType !== 'all') params.set('flag', explorerFlagType);
+        if (hideHighRsd) params.set('hide_rsd20', '1');
+        if (!suppressTraceFlags) params.set('suppress_trace', '0');
         if (explorerSearchQuery && explorerSearchQuery.trim()) params.set('q', explorerSearchQuery.trim());
         const statusVal = document.getElementById('filter-status').value;
         if (statusVal && statusVal !== 'qc_pass') params.set('status', statusVal);
@@ -2284,13 +2339,25 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
       }
 
       const flagParam = urlParams.get('flag');
-      if (flagParam && ['all', 'active', 'dixon', 'rsd', 'rsd_gt_10', 'rsd_gt_20', 'sd3', 'identical', 'proximate_sum'].includes(flagParam)) {
+      if (flagParam && ['all', 'rsd_le_20', 'active', 'dixon', 'rsd', 'rsd_gt_10', 'rsd_gt_20', 'sd3', 'identical', 'proximate_sum'].includes(flagParam)) {
         explorerFlagType = flagParam === 'rsd' ? 'rsd_gt_20' : flagParam;
       } else {
         explorerFlagType = 'all';
       }
       const fltFlagEl = document.getElementById('flt-explorer-flag-type');
       if (fltFlagEl) fltFlagEl.value = explorerFlagType;
+
+      const hideRsdParam = urlParams.get('hide_rsd20');
+      hideHighRsd = (hideRsdParam === '1' || hideRsdParam === 'true' || explorerFlagType === 'rsd_le_20');
+      const chkHideRsdEl = document.getElementById('chk-explorer-hide-high-rsd');
+      if (chkHideRsdEl) chkHideRsdEl.checked = hideHighRsd;
+
+      const supTraceParam = urlParams.get('suppress_trace');
+      if (supTraceParam === '0' || supTraceParam === 'false') {
+        suppressTraceFlags = false;
+      }
+      const chkSupTraceEl = document.getElementById('chk-explorer-suppress-trace');
+      if (chkSupTraceEl) chkSupTraceEl.checked = suppressTraceFlags;
 
       explorerSearchQuery = urlParams.get('q') || '';
       const searchEl = document.getElementById('filter-search');
@@ -2714,8 +2781,17 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
         return true;
       });
 
+      const preScreen = computeSliceStatScreening(candidateRows);
+      const activeHighRsdGroups = preScreen.groups.filter(g => {
+        const isSuppressed = suppressTraceFlags && g.below_abundance_cutoff;
+        return !isSuppressed && g.rsd_pct !== null && g.rsd_pct > 20.0;
+      });
+      const highRsdBadgeEl = document.getElementById('explorer-high-rsd-count-badge');
+      if (highRsdBadgeEl) {
+        highRsdBadgeEl.textContent = `${activeHighRsdGroups.length} high RSD`;
+      }
+
       if (explorerFlagType && explorerFlagType !== 'all') {
-        const preScreen = computeSliceStatScreening(candidateRows);
         const matchingIds = new Set();
         preScreen.groups.forEach(g => {
           if (isExplorerGroupMatchingFlagFilter(g, explorerFlagType)) {
@@ -2725,7 +2801,31 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
         candidateRows = candidateRows.filter(r => matchingIds.has(`${r.record_id}::${r.parameter}`));
       }
 
+      if (hideHighRsd && explorerFlagType !== 'rsd_le_20') {
+        const excludedIds = new Set();
+        activeHighRsdGroups.forEach(g => {
+          g.rows.forEach(row => excludedIds.add(`${row.record_id}::${row.parameter}`));
+        });
+        candidateRows = candidateRows.filter(r => !excludedIds.has(`${r.record_id}::${r.parameter}`));
+      }
+
       filteredRows = candidateRows;
+
+      // Populate highRsdGroupMap for canvas visual flagging on currently visible rows
+      const postScreen = computeSliceStatScreening(filteredRows);
+      highRsdGroupMap = new Map();
+      postScreen.groups.forEach(g => {
+        const isSuppressed = suppressTraceFlags && g.below_abundance_cutoff;
+        if (!isSuppressed && g.rsd_pct !== null && g.rsd_pct > 20.0) {
+          highRsdGroupMap.set(g.group_key, {
+            rsd_pct: g.rsd_pct,
+            below_cutoff: g.below_abundance_cutoff,
+            n: g.n
+          });
+        }
+      });
+      window.__BIOCIRV_ACTIVE_HIDE_HIGH_RSD__ = !!hideHighRsd;
+      window.__BIOCIRV_ACTIVE_SUPPRESS_TRACE__ = !!suppressTraceFlags;
 
       const uniqueSamples = new Set(filteredRows.map(r => r.prepared_sample_name).filter(x => x !== 'Unassigned')).size;
       const domainTotal = ALL_ROWS.filter(r => r.domain === currentDomain).length;
@@ -2813,6 +2913,9 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
       };
       const legendEl = document.getElementById('method-legend');
       const dimBadge = `<span class="px-1.5 py-0.5 rounded bg-[#00B5E2]/15 text-[#00B5E2] font-mono text-[10px] font-semibold">${dimBadgeMap[activeCompareDimension] || 'Series'}</span>`;
+      const highRsdLegendBadge = (!explorerBlindMode && highRsdGroupMap.size > 0)
+        ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-500/15 text-red-500 border border-red-500/40 font-mono text-[10px] font-semibold" title="Replicate groups with within-group RSD > 20% are outlined in red with a dashed red warning ring"><span class="w-2.5 h-2.5 inline-block rounded-full border-2 border-red-500"></span>RSD &gt; 20% (${highRsdGroupMap.size})</span>`
+        : '';
       legendEl.innerHTML = dimBadge + topSeries.map(s => {
         const cfg = activeSeriesMap[s];
         const shortName = s.length > 22 ? s.slice(0, 20) + '…' : s;
@@ -2820,19 +2923,22 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
           ? 'rounded-full'
           : (cfg.shape === 'diamond' ? 'rotate-45' : 'rounded-sm');
         return `<span class="inline-flex items-center gap-1" title="${escapeHtmlAttr(s)}"><span class="w-2.5 h-2.5 inline-block ${badgeCls}" style="background:${cfg.color}"></span>${shortName}</span>`;
-      }).join('');
+      }).join('') + highRsdLegendBadge;
     }
 
     function resetFilters() {
       document.getElementById('filter-status').value = 'qc_pass';
       state.zoomBounds = null;
       explorerFlagType = 'all';
+      hideHighRsd = false;
       explorerSearchQuery = '';
       explorerBlindMode = false;
       suppressTraceFlags = true;
       document.body.classList.remove('blind-mode');
       const fltFlagEl = document.getElementById('flt-explorer-flag-type');
       if (fltFlagEl) fltFlagEl.value = 'all';
+      const chkHideRsdEl = document.getElementById('chk-explorer-hide-high-rsd');
+      if (chkHideRsdEl) chkHideRsdEl.checked = false;
       const searchEl = document.getElementById('filter-search');
       if (searchEl) searchEl.value = '';
       const chkBlindEl = document.getElementById('chk-explorer-blind-mode');
@@ -2867,13 +2973,16 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
 
     function calcStats(vals) {
       const nums = vals.filter(v => typeof v === 'number' && !isNaN(v));
-      if (!nums.length) return { mean: null, sd: null, min: null, max: null, n: 0 };
+      if (!nums.length) return { mean: null, sd: null, rsd: null, min: null, max: null, n: 0 };
       const n = nums.length;
       const mean = nums.reduce((a, b) => a + b, 0) / n;
-      const variance = nums.reduce((acc, v) => acc + (v - mean) ** 2, 0) / n;
+      const variance = n > 1 ? nums.reduce((acc, v) => acc + (v - mean) ** 2, 0) / (n - 1) : 0;
+      const sd = Math.sqrt(variance);
+      const rsd = (n >= 2 && Math.abs(mean) > 1e-12) ? Math.abs(sd / mean) * 100.0 : null;
       return {
         mean,
-        sd: Math.sqrt(variance),
+        sd,
+        rsd,
         min: Math.min(...nums),
         max: Math.max(...nums),
         n
@@ -4017,12 +4126,17 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
           }
 
           const isPinned = pinnedRecord && gRows.some(gr => gr.record_id === pinnedRecord.record_id && gr.parameter === pinnedRecord.parameter);
+          const highRsdInfo = getActiveHighRsdGroupInfo(getReplicateGroupKey(rep0));
+          const ptRad = isPinned ? 7.0 : 5.4;
           ctx.fillStyle = cfg.color;
           ctx.globalAlpha = 1.0;
-          ctx.strokeStyle = isPinned ? '#ffffff' : 'rgba(0,0,0,0.45)';
-          ctx.lineWidth = isPinned ? 2.4 : 1.3;
-          drawShape(ctx, cfg.shape, x, y, isPinned ? 7.0 : 5.4);
-          renderedPoints.push({ x, y, r: rep0, groupRows: gRows, groupStats: gst, isGroupMean: true });
+          ctx.strokeStyle = isPinned ? '#ffffff' : (highRsdInfo ? '#ef4444' : 'rgba(0,0,0,0.45)');
+          ctx.lineWidth = isPinned ? 2.4 : (highRsdInfo ? 2.2 : 1.3);
+          drawShape(ctx, cfg.shape, x, y, ptRad);
+          if (highRsdInfo) {
+            drawHighRsdHalo(ctx, x, y, ptRad);
+          }
+          renderedPoints.push({ x, y, r: rep0, groupRows: gRows, groupStats: gst, isGroupMean: true, highRsdInfo });
         });
       } else {
         filteredRows.forEach(r => {
@@ -4046,16 +4160,21 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
             y = valueToY(r.value);
           }
 
-          const gRows = repGroupsMap[getReplicateGroupKey(r)] || [r];
+          const gKey = getReplicateGroupKey(r);
+          const gRows = repGroupsMap[gKey] || [r];
           const gStats = calcStats(gRows.map(x => x.value));
-
+          const highRsdInfo = getActiveHighRsdGroupInfo(gKey);
           const isPinned = pinnedRecord && pinnedRecord.record_id === r.record_id && pinnedRecord.parameter === r.parameter;
+          const ptRad = isPinned ? 6.5 : (isMetaOnly ? 5.2 : 4.2);
           ctx.fillStyle = cfg.color;
           ctx.globalAlpha = isPinned ? 1.0 : 0.88;
-          ctx.strokeStyle = isPinned ? '#ffffff' : 'rgba(0,0,0,0.35)';
-          ctx.lineWidth = isPinned ? 2.2 : 1.0;
+          ctx.strokeStyle = isPinned ? '#ffffff' : (highRsdInfo ? '#ef4444' : 'rgba(0,0,0,0.35)');
+          ctx.lineWidth = isPinned ? 2.2 : (highRsdInfo ? 2.2 : 1.0);
 
-          drawShape(ctx, cfg.shape, x, y, isPinned ? 6.5 : (isMetaOnly ? 5.2 : 4.2));
+          drawShape(ctx, cfg.shape, x, y, ptRad);
+          if (highRsdInfo) {
+            drawHighRsdHalo(ctx, x, y, ptRad);
+          }
           if (isMetaOnly) {
             ctx.save();
             ctx.setLineDash([2, 2]);
@@ -4066,7 +4185,7 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
             ctx.stroke();
             ctx.restore();
           }
-          renderedPoints.push({ x, y, r, groupRows: gRows, groupStats: gStats, isGroupMean: false });
+          renderedPoints.push({ x, y, r, groupRows: gRows, groupStats: gStats, isGroupMean: false, highRsdInfo });
         });
       }
       if (window.__HIGHLIGHT_RK__) {
@@ -4281,14 +4400,19 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
             ctx.restore();
           }
           const isPinned = pinnedRecord && g.rows.some(gr => gr.record_id === pinnedRecord.record_id && gr.parameter === pinnedRecord.parameter);
+          const highRsdInfo = getActiveHighRsdGroupInfo(getReplicateGroupKey(rep0));
+          const ptRad = isPinned ? 6.5 : 5.5;
           ctx.fillStyle = cfg.color;
-          ctx.strokeStyle = isPinned ? '#ffffff' : 'rgba(0,0,0,0.4)';
-          ctx.lineWidth = isPinned ? 2.2 : 1.2;
+          ctx.strokeStyle = isPinned ? '#ffffff' : (highRsdInfo ? '#ef4444' : 'rgba(0,0,0,0.4)');
+          ctx.lineWidth = isPinned ? 2.2 : (highRsdInfo ? 2.2 : 1.2);
           ctx.beginPath();
-          ctx.arc(xMean, y, isPinned ? 6.5 : 5.5, 0, Math.PI * 2);
+          ctx.arc(xMean, y, ptRad, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-          renderedPoints.push({ x: xMean, y, r: rep0, groupRows: g.rows, groupStats: g.st, isGroupMean: true });
+          if (highRsdInfo) {
+            drawHighRsdHalo(ctx, xMean, y, ptRad);
+          }
+          renderedPoints.push({ x: xMean, y, r: rep0, groupRows: g.rows, groupStats: g.st, isGroupMean: true, highRsdInfo });
         } else {
           g.rows.forEach((r, rIdx) => {
             const isMetaOnly = r.value === null || isNaN(r.value);
@@ -4296,15 +4420,20 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
               ? pad.left + Math.min(plotW - 24, 34 + rIdx * 22)
               : valToStripX(r.value);
             const isPinned = pinnedRecord && pinnedRecord.record_id === r.record_id && pinnedRecord.parameter === r.parameter;
+            const highRsdInfo = getActiveHighRsdGroupInfo(getReplicateGroupKey(r));
+            const ptRad = isPinned ? 5.5 : 4.5;
             const sKey = getComparisonGroupValue(r, currentDomain);
             const cfg = activeSeriesMap[sKey] || { color: SERIES_PALETTE[rIdx % SERIES_PALETTE.length] };
             ctx.fillStyle = cfg.color;
-            ctx.strokeStyle = isPinned ? '#ffffff' : 'rgba(0,0,0,0.3)';
-            ctx.lineWidth = isPinned ? 2 : 0.8;
+            ctx.strokeStyle = isPinned ? '#ffffff' : (highRsdInfo ? '#ef4444' : 'rgba(0,0,0,0.3)');
+            ctx.lineWidth = isPinned ? 2 : (highRsdInfo ? 2.0 : 0.8);
             ctx.beginPath();
-            ctx.arc(x, y, isPinned ? 5.5 : 4.5, 0, Math.PI * 2);
+            ctx.arc(x, y, ptRad, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
+            if (highRsdInfo) {
+              drawHighRsdHalo(ctx, x, y, ptRad);
+            }
             if (isMetaOnly && rIdx === g.rows.length - 1) {
               ctx.save();
               ctx.fillStyle = theme.axisText;
@@ -4314,7 +4443,7 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
               ctx.fillText(`calorimetry_record (${r.record_id}, exp: ${r.experiment}, QC: ${r.qc_pass}) — numeric HHV pending ETL`, x + 10, y);
               ctx.restore();
             }
-            renderedPoints.push({ x, y, r, groupRows: g.rows, groupStats: g.st, isGroupMean: false });
+            renderedPoints.push({ x, y, r, groupRows: g.rows, groupStats: g.st, isGroupMean: false, highRsdInfo });
           });
         }
         ctx.restore();
@@ -4468,10 +4597,15 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
       const colStr = r.collected_date && r.collected_date !== 'Undated' ? r.collected_date : '—';
       const runStr = r.prep_date && r.prep_date !== 'Undated' ? r.prep_date : '—';
       const geoStr = r.geoid && r.geoid !== 'Unassigned' ? `${r.geoid} (${r.county_name || 'CA'})` : '—';
+      const highRsdInfo = hit.highRsdInfo || getActiveHighRsdGroupInfo(getReplicateGroupKey(r));
+      const rsdWarnHtml = highRsdInfo
+        ? `<div class="mt-1 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-500/15 text-red-500 border border-red-500/40 text-[11px] font-mono font-semibold">⚑ High RSD: ${highRsdInfo.rsd_pct.toFixed(1)}% (&gt; 20%)</div>`
+        : (gst.n >= 2 && gst.rsd !== null ? `<div class="text-[11px] font-mono text-emerald-500">Within-Group RSD: ${gst.rsd.toFixed(1)}%</div>` : '');
       tooltipEl.innerHTML = `
         <div class="font-semibold text-[var(--foreground)]">${r.prepared_sample_name} <span class="font-normal text-[var(--muted-foreground)]">(${r.field_sample_name || '—'})</span></div>
         <div class="text-[var(--muted-foreground)]">${r.resource_name} · ${methodStr} · exp: ${r.experiment}</div>
         <div class="mt-1 font-medium text-[#00B5E2]">${paramDisp}: ${valStr}</div>
+        ${rsdWarnHtml}
         <div class="text-[11px] font-mono text-[var(--muted-foreground)]">Collected: ${colStr} · GEOID: ${geoStr}</div>
         <div class="text-[11px] font-mono text-[var(--muted-foreground)]">Prep/Run: ${runStr} · ID: ${r.record_id} · QC: ${r.qc_pass} · <span class="text-emerald-400">Click to audit</span></div>
       `;
@@ -4517,12 +4651,13 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
       document.getElementById('click-popover-title').textContent = `${r.prepared_sample_name} (${r.field_sample_name || '—'})`;
       document.getElementById('click-popover-subtitle').textContent = `${r.resource_name} · ${methodStr} · exp: ${r.experiment}`;
       const valStr = r.value !== null && !isNaN(r.value) ? `${r.value.toFixed(2)} ${r.unit}` : 'Pending ETL';
+      const highRsdInfo = hit.highRsdInfo || getActiveHighRsdGroupInfo(getReplicateGroupKey(r));
       const grpStr = gst.n >= 2 && gst.mean !== null
-        ? `Replicate Group (n=${gst.n}): ${gst.mean.toFixed(2)} ± ${gst.sd.toFixed(2)} ${r.unit} (RSD ${gst.rsd ? gst.rsd.toFixed(1) + '%' : '0%'})`
+        ? `Replicate Group (n=${gst.n}): ${gst.mean.toFixed(2)} ± ${gst.sd.toFixed(2)} ${r.unit} (RSD ${gst.rsd !== null && gst.rsd !== undefined ? gst.rsd.toFixed(1) + '%' : '0%'})${highRsdInfo ? ' · ⚑ High RSD > 20%' : ''}`
         : `Single observation (${r.record_id})`;
       document.getElementById('click-popover-metrics').innerHTML = `
         <div><span class="text-[var(--muted-foreground)]">${paramDisp}:</span> <strong class="text-[#00B5E2]">${valStr}</strong> <span class="text-[10px] text-[var(--muted-foreground)]">(${r.record_id})</span></div>
-        <div class="text-[10px] text-emerald-400 mt-0.5">${grpStr}</div>
+        <div class="text-[10px] ${highRsdInfo ? 'text-red-500 font-semibold' : 'text-emerald-400'} mt-0.5">${grpStr}</div>
       `;
 
       const scopeGroupBtn = document.getElementById('btn-audit-scope-group');
@@ -4870,8 +5005,13 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
     let lastScreenedGroups = [];
 
     function getTraceCutoff(domainId, unit) {
-      const u = (unit || '').toLowerCase();
-      if (domainId === 'icp' || domainId === 'xrf' || u === 'ppm') return 100.0;
+      const u = (unit || '').trim().toLowerCase();
+      const isPct = u.includes('%') || u === 'pc' || u === 'pct';
+      const isPpm = u === 'ppm' || u === 'mg/kg' || u === 'ug/g' || u === 'µg/g';
+      if (domainId === 'icp' || domainId === 'xrf') {
+        return isPct ? 0.5 : 100.0;
+      }
+      if (isPpm) return 100.0;
       if (domainId === 'compositional') return 0.5;
       if (domainId === 'fermentation' && u === 'g/l') return 0.5;
       return 0.0;
@@ -5203,6 +5343,7 @@ __SHARED_SLICE_AND_BUG_MODALS_HTML__
       const activeFlag = g.is_flagged && !isTraceSuppressed;
       if (flagMode === 'active' || flagMode === 'flagged') return activeFlag;
       if (flagMode === 'dixon') return !isTraceSuppressed && g.dixon_pass === false;
+      if (flagMode === 'rsd_le_20' || flagMode === 'rsd_clean') return isTraceSuppressed || g.rsd_pct === null || g.rsd_pct <= 20.0;
       if (flagMode === 'rsd_gt_10' || flagMode === 'rsd10') return !isTraceSuppressed && g.rsd_pct !== null && g.rsd_pct > 10.0;
       if (flagMode === 'rsd_gt_20' || flagMode === 'rsd20' || flagMode === 'rsd') return !isTraceSuppressed && g.rsd_pct !== null && g.rsd_pct > 20.0;
       if (flagMode === 'sd3x' || flagMode === 'sd3') return !isTraceSuppressed && Array.isArray(g.sd3x_candidate_ids) && g.sd3x_candidate_ids.length > 0;

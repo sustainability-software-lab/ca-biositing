@@ -15,10 +15,15 @@ from ca_biositing.datamodels.data_portal_views import (
     mv_biomass_fermentation,
     mv_biomass_gasification,
     mv_biomass_sample_stats,
+    mv_biomass_search,
     mv_biomass_volume_estimate,
     mv_usda_county_production,
 )
-from ca_biositing.datamodels.data_portal_views.common import EXCLUDED_PROVIDERS, EXCLUDED_RESOURCES
+from ca_biositing.datamodels.data_portal_views.common import (
+    EXCLUDED_PROVIDERS,
+    EXCLUDED_RESOURCES,
+    EXCLUDED_VOLUME_SUBSTREAMS,
+)
 
 
 def compile_sql(select_expr) -> str:
@@ -145,3 +150,136 @@ def test_mv_biomass_volume_estimate_uses_name_joins_for_units_and_parameters():
     assert "parameter_id = 5" not in sql
     assert "parameter_id = 7" not in sql
     assert "parameter_id = 3" not in sql
+
+
+def test_mv_biomass_search_exposes_portal_status():
+    sql = compile_sql(mv_biomass_search).lower()
+    assert "portal_status" in sql
+    assert "'full'" in sql
+    assert "'no profile'" in sql
+    assert "almond hulls" in sql
+
+
+def test_max_etl_load_date_cutoff_not_expired():
+    """Guard against MAX_ETL_LOAD_DATE silently expiring (see issue #566)."""
+    from datetime import date
+    from ca_biositing.datamodels.data_portal_views.common import MAX_ETL_LOAD_DATE
+
+    assert MAX_ETL_LOAD_DATE >= date.today(), (
+        f"MAX_ETL_LOAD_DATE ({MAX_ETL_LOAD_DATE}) has passed; bump it or replace "
+        "with an analysis-date / QC-batch filter (issue #566)."
+    )
+
+
+def test_data_portal_analytical_views_apply_etl_load_date_filter():
+    for view_expr in (
+        mv_biomass_composition,
+        mv_biomass_sample_stats,
+        mv_biomass_fermentation,
+        mv_biomass_gasification,
+    ):
+        sql = compile_sql(view_expr).lower()
+        assert "created_at" in sql
+        assert "2026-12-31" in sql
+
+
+def test_mv_biomass_volume_estimate_excludes_corn_stover_substreams():
+    """Issue #507: corn stover substreams must be excluded from mv_biomass_volume_estimate
+    to prevent 1.826x double-counting, while remaining visible in mv_biomass_composition."""
+    vol_sql = compile_sql(mv_biomass_volume_estimate).lower()
+    comp_sql = compile_sql(mv_biomass_composition).lower()
+    for substream in ["corn stover stalks", "corn stover cobs", "corn stover husks"]:
+        assert substream in EXCLUDED_VOLUME_SUBSTREAMS
+        assert substream in vol_sql
+        assert substream not in comp_sql
+
+
+def test_mv_biomass_volume_estimate_path_e_converts_corn_bushels_not_silage_tons():
+    """Issue #507: Path E must convert corn grain bushels ('bu'/'bushels') at 0.028 tons/bu
+    and never apply residue factors to USDA Census corn 'tons' (silage)."""
+    import re
+
+    sql = " ".join(compile_sql(mv_biomass_volume_estimate).lower().split())
+    # Corn branch: gated on usda_commodity.name LIKE '%%corn%%' AND unit IN ('bu', 'bushels') -> * 0.028
+    assert re.search(
+        r"when \(lower\(parameter\.name\) = 'production' and "
+        r"lower\(usda_commodity\.name\) like '%%corn%%' and "
+        r"lower\(obs_unit\.name\) in \('bu', 'bushels'\)\)\s+then observation\.value \* 0\.028",
+        sql,
+    )
+    # Non-corn branch: 'tons' is explicitly negated for '%%corn%%' so silage tons are excluded
+    assert re.search(
+        r"when \(lower\(parameter\.name\) = 'production' and "
+        r"lower\(usda_commodity\.name\) not like '%%corn%%' and "
+        r"lower\(obs_unit\.name\) = 'tons'\)\s+then observation\.value",
+        sql,
+    )
+
+
+def test_mv_biomass_volume_estimate_exposes_collectible_wet_and_substream_filter():
+    """Issue #511: mv_biomass_volume_estimate exposes gross + sustainably collectible
+    dry volumes, wet mid volume, metadata columns, and filters is_substream across all 5 paths."""
+    sql = " ".join(compile_sql(mv_biomass_volume_estimate).lower().split())
+    for col in [
+        "estimated_collectible_volume_min",
+        "estimated_collectible_volume_mid",
+        "estimated_collectible_volume_max",
+        "estimated_wet_volume_mid",
+        "moisture_content",
+        "processing_share",
+        "collectible_fraction",
+    ]:
+        assert col in sql
+    assert sql.count("coalesce(residue_factor.is_substream, false) is false") == 5
+    assert "coalesce(residue_factor.processing_share, 1.0) * coalesce(residue_factor.collectible_fraction, 1.0)" in sql
+    assert "nullif(1.0 - coalesce(residue_factor.moisture_content, 0.0), 0.0)" in sql
+
+
+def test_excluded_experiments_and_global_rsd_filters_in_all_analytical_views():
+    """Verify icp27kh exclusion, RSD > 20% guard, ICP/XRF 100 ppm trace floor, and lignin+ coalescing."""
+    from ca_biositing.datamodels.data_portal_views.common import (
+        EXCLUDED_EXPERIMENTS,
+        MAX_REPLICATE_RSD_PERCENT,
+        RSD_TRACE_FLOOR_PPM,
+    )
+
+    assert "icp27kh" in EXCLUDED_EXPERIMENTS
+    assert MAX_REPLICATE_RSD_PERCENT == 20.0
+    assert RSD_TRACE_FLOOR_PPM == 100.0
+
+    # All analytical views must exclude icp27kh via Experiment filter
+    for view_expr in (
+        ca_views.ANALYSIS_DATA_VIEW,
+        ca_views.ANALYSIS_AVERAGE_VIEW,
+        mv_biomass_composition,
+        mv_biomass_search,
+        mv_biomass_sample_stats,
+        mv_biomass_fermentation,
+        mv_biomass_gasification,
+    ):
+        sql = compile_sql(view_expr).lower()
+        assert "icp27kh" in sql
+
+    # All observation-bearing analytical views must enforce RSD > 20% with NULLIF division guard
+    for view_expr in (
+        ca_views.ANALYSIS_DATA_VIEW,
+        mv_biomass_composition,
+        mv_biomass_fermentation,
+        mv_biomass_gasification,
+    ):
+        sql = compile_sql(view_expr).lower()
+        assert "rsd_fail" in sql
+        assert "nullif" in sql
+        assert "20.0" in sql
+
+    # Proximate/compositional views must coalesce lignin+ -> lignin and include linked-parameter cascade
+    for view_expr in (
+        ca_views.ANALYSIS_DATA_VIEW,
+        mv_biomass_composition,
+    ):
+        sql = compile_sql(view_expr).lower()
+        assert "lignin+" in sql
+        assert "prox_root_fail" in sql
+        assert "prox_furnace_fail" in sql
+        assert "comp_glucan_fail" in sql
+        assert "comp_xylan_fail" in sql

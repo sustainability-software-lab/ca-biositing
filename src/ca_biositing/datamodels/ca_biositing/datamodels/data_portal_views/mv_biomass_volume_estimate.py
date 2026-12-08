@@ -24,7 +24,10 @@ Required indexes:
 from sqlalchemy import select, func, union_all, literal, case, cast, String, Integer, Numeric, and_, or_, text
 from sqlalchemy.orm import aliased
 
-from ca_biositing.datamodels.data_portal_views.common import get_resource_filter, get_min_year_filter
+from ca_biositing.datamodels.data_portal_views.common import (
+    get_min_year_filter,
+    get_volume_resource_filter,
+)
 from ca_biositing.datamodels.models.resource_information.resource import Resource
 from ca_biositing.datamodels.models.resource_information.primary_ag_product import PrimaryAgProduct
 from ca_biositing.datamodels.models.resource_information.residue_factor import ResidueFactor
@@ -82,10 +85,20 @@ _harvested_acres_expr = func.avg(
 _path_b_acres_expr = func.coalesce(_bnb_acres_expr, _bearing_acres_expr)
 _path_d_acres_expr = func.coalesce(_bnb_acres_expr, _bearing_acres_expr, _harvested_acres_expr)
 
+# Physical basis, moisture, processing-share, and collectibility helpers (#511)
+_moisture_expr = func.coalesce(ResidueFactor.moisture_content, 0.0)
+_dry_fraction_expr = 1.0 - _moisture_expr
+_collectible_multiplier_expr = (
+    func.coalesce(ResidueFactor.processing_share, 1.0)
+    * func.coalesce(ResidueFactor.collectible_fraction, 1.0)
+)
+_non_substream_filter = func.coalesce(ResidueFactor.is_substream, False).is_(False)
+
 
 # Path A: Production-based volume estimation
 # Uses county_ag_report_record × residue_factors for residue calculation
 # Join path: CountyAgReportRecord -> PrimaryAgProduct -> Resource -> ResidueFactor
+_path_a_prod_expr = func.avg(case((func.lower(Parameter.name) == "production", Observation.value), else_=None))
 production_based_volumes = select(
     Resource.id.label("resource_id"),
     Resource.name.label("resource_name"),
@@ -96,7 +109,7 @@ production_based_volumes = select(
     CountyAgReportRecord.data_year.label("dataset_year"),
     CountyAgReportRecord.record_id,
     # Aggregate observations for production volume
-    func.avg(case((func.lower(Parameter.name) == "production", Observation.value), else_=None)).label("primary_product_volume"),
+    _path_a_prod_expr.label("primary_product_volume"),
     # Harvested acres for the crop
     func.avg(case((func.lower(Parameter.name) == "harvested acres", Observation.value), else_=None)).label("county_crop_acres"),
     # Capture unit from observations
@@ -105,12 +118,20 @@ production_based_volumes = select(
     ResidueFactor.factor_min,
     ResidueFactor.factor_mid,
     ResidueFactor.factor_max,
-    # Calculated volumes (min, mid, max)
-    (func.avg(case((func.lower(Parameter.name) == "production", Observation.value), else_=None)) * ResidueFactor.factor_min).label("estimated_residue_volume_min"),
-    (func.avg(case((func.lower(Parameter.name) == "production", Observation.value), else_=None)) * ResidueFactor.factor_mid).label("estimated_residue_volume_mid"),
-    (func.avg(case((func.lower(Parameter.name) == "production", Observation.value), else_=None)) * ResidueFactor.factor_max).label("estimated_residue_volume_max"),
+    # Gross bone-dry volumes (min, mid, max)
+    (_path_a_prod_expr * ResidueFactor.factor_min).label("estimated_residue_volume_min"),
+    (_path_a_prod_expr * ResidueFactor.factor_mid).label("estimated_residue_volume_mid"),
+    (_path_a_prod_expr * ResidueFactor.factor_max).label("estimated_residue_volume_max"),
     literal("production_based").label("volume_source"),
-    literal("dry_tons").label("biomass_unit")
+    literal("dry_tons").label("biomass_unit"),
+    # Sustainably collectible dry volumes & as-generated wet volume (#511)
+    (_path_a_prod_expr * ResidueFactor.factor_min * _collectible_multiplier_expr).label("estimated_collectible_volume_min"),
+    (_path_a_prod_expr * ResidueFactor.factor_mid * _collectible_multiplier_expr).label("estimated_collectible_volume_mid"),
+    (_path_a_prod_expr * ResidueFactor.factor_max * _collectible_multiplier_expr).label("estimated_collectible_volume_max"),
+    ((_path_a_prod_expr * ResidueFactor.factor_mid) / func.nullif(_dry_fraction_expr, 0.0)).label("estimated_wet_volume_mid"),
+    ResidueFactor.moisture_content,
+    ResidueFactor.processing_share,
+    ResidueFactor.collectible_fraction,
 ).select_from(CountyAgReportRecord)\
  .join(Resource, CountyAgReportRecord.primary_ag_product_id == Resource.primary_ag_product_id)\
  .join(ResidueFactor, ResidueFactor.resource_id == Resource.id)\
@@ -120,8 +141,9 @@ production_based_volumes = select(
  .outerjoin(Unit, Observation.unit_id == Unit.id)\
  .where(and_(
      ResidueFactor.factor_type == "weight",
+     _non_substream_filter,
      get_min_year_filter(CountyAgReportRecord.data_year),
-     get_resource_filter(Resource),
+     get_volume_resource_filter(Resource),
      func.lower(Place.county_name).in_(["san joaquin", "stanislaus", "merced"])
  ))\
  .group_by(
@@ -135,7 +157,10 @@ production_based_volumes = select(
      CountyAgReportRecord.record_id,
      ResidueFactor.factor_min,
      ResidueFactor.factor_mid,
-     ResidueFactor.factor_max
+     ResidueFactor.factor_max,
+     ResidueFactor.moisture_content,
+     ResidueFactor.processing_share,
+     ResidueFactor.collectible_fraction,
  ).subquery()
 
 
@@ -174,7 +199,15 @@ census_based_volumes = select(
     (_path_b_acres_expr * ResidueFactor.prune_trim_yield).label("estimated_residue_volume_mid"),
     (_path_b_acres_expr * ResidueFactor.prune_trim_yield).label("estimated_residue_volume_max"),
     literal("prune_acres").label("volume_source"),
-    literal("dry_tons").label("biomass_unit")
+    literal("dry_tons").label("biomass_unit"),
+    # Sustainably collectible dry volumes & as-generated wet volume (#511)
+    (_path_b_acres_expr * ResidueFactor.prune_trim_yield * _collectible_multiplier_expr).label("estimated_collectible_volume_min"),
+    (_path_b_acres_expr * ResidueFactor.prune_trim_yield * _collectible_multiplier_expr).label("estimated_collectible_volume_mid"),
+    (_path_b_acres_expr * ResidueFactor.prune_trim_yield * _collectible_multiplier_expr).label("estimated_collectible_volume_max"),
+    ((_path_b_acres_expr * ResidueFactor.prune_trim_yield) / func.nullif(_dry_fraction_expr, 0.0)).label("estimated_wet_volume_mid"),
+    ResidueFactor.moisture_content,
+    ResidueFactor.processing_share,
+    ResidueFactor.collectible_fraction,
 ).select_from(UsdaCensusRecord)\
  .join(UsdaCommodity, UsdaCensusRecord.commodity_code == UsdaCommodity.id)\
  .join(ResourceUsdaCommodityMap, ResourceUsdaCommodityMap.usda_commodity_id == UsdaCommodity.id)\
@@ -191,8 +224,9 @@ census_based_volumes = select(
  .where(and_(
      ResidueFactor.prune_trim_yield.isnot(None),
      ResidueFactor.factor_type != "area",
+     _non_substream_filter,
      get_min_year_filter(UsdaCensusRecord.year),
-     get_resource_filter(Resource),
+     get_volume_resource_filter(Resource),
      func.lower(Place.county_name).in_(["san joaquin", "stanislaus", "merced"])
  ))\
  .group_by(
@@ -205,7 +239,10 @@ census_based_volumes = select(
      UsdaCensusRecord.year,
      UsdaCensusRecord.id,
      ResidueFactor.prune_trim_yield,
-     ResidueFactor.prune_trim_yield_unit_id
+     ResidueFactor.prune_trim_yield_unit_id,
+     ResidueFactor.moisture_content,
+     ResidueFactor.processing_share,
+     ResidueFactor.collectible_fraction,
  ).subquery()
 
 
@@ -229,8 +266,10 @@ commodity_map = select(
 
 # Path C: Commodity-direct resource volumes
 # For resources (e.g. almond hulls, almond shells) that are themselves tracked
-# as primary commodities in county_ag_report_record. The production observation
-# value IS the resource volume — no residue factor multiplication needed.
+# as primary commodities in county_ag_report_record. Deducts as-marketed
+# moisture_content (#511) for bone-dry volumes while exposing raw marketed tons
+# in estimated_wet_volume_mid.
+_path_c_prod_expr = func.avg(case((func.lower(Parameter.name) == "production", Observation.value), else_=None))
 commodity_direct_volumes = select(
     Resource.id.label("resource_id"),
     Resource.name.label("resource_name"),
@@ -241,7 +280,7 @@ commodity_direct_volumes = select(
     CountyAgReportRecord.data_year.label("dataset_year"),
     CountyAgReportRecord.record_id,
     # Aggregate observations for production volume
-    func.avg(case((func.lower(Parameter.name) == "production", Observation.value), else_=None)).label("primary_product_volume"),
+    _path_c_prod_expr.label("primary_product_volume"),
     cast(literal(None), Numeric).label("county_crop_acres"),
     # Capture unit from observations
     func.max(case((func.lower(Parameter.name) == "production", Unit.name), else_=None)).label("volume_unit"),
@@ -249,15 +288,27 @@ commodity_direct_volumes = select(
     cast(literal(None), Numeric).label("factor_min"),
     cast(literal(1.0), Numeric).label("factor_mid"),
     cast(literal(None), Numeric).label("factor_max"),
-    # estimated_residue_volume = production value directly (factor = 1)
-    func.avg(case((func.lower(Parameter.name) == "production", Observation.value), else_=None)).label("estimated_residue_volume_min"),
-    func.avg(case((func.lower(Parameter.name) == "production", Observation.value), else_=None)).label("estimated_residue_volume_mid"),
-    func.avg(case((func.lower(Parameter.name) == "production", Observation.value), else_=None)).label("estimated_residue_volume_max"),
+    # Bone-dry volume = marketed wet production * (1 - COALESCE(moisture_content, 0))
+    (_path_c_prod_expr * _dry_fraction_expr).label("estimated_residue_volume_min"),
+    (_path_c_prod_expr * _dry_fraction_expr).label("estimated_residue_volume_mid"),
+    (_path_c_prod_expr * _dry_fraction_expr).label("estimated_residue_volume_max"),
     literal("commodity_direct").label("volume_source"),
-    literal("tons").label("biomass_unit")
+    literal("dry_tons").label("biomass_unit"),
+    # Sustainably collectible dry volumes & raw as-marketed wet volume (#511)
+    (_path_c_prod_expr * _dry_fraction_expr * _collectible_multiplier_expr).label("estimated_collectible_volume_min"),
+    (_path_c_prod_expr * _dry_fraction_expr * _collectible_multiplier_expr).label("estimated_collectible_volume_mid"),
+    (_path_c_prod_expr * _dry_fraction_expr * _collectible_multiplier_expr).label("estimated_collectible_volume_max"),
+    _path_c_prod_expr.label("estimated_wet_volume_mid"),
+    ResidueFactor.moisture_content,
+    ResidueFactor.processing_share,
+    ResidueFactor.collectible_fraction,
 ).select_from(CountyAgReportRecord)\
  .join(commodity_map, commodity_map.c.pap_id == CountyAgReportRecord.primary_ag_product_id)\
  .join(Resource, Resource.id == commodity_map.c.resource_id)\
+ .outerjoin(ResidueFactor, and_(
+     ResidueFactor.resource_id == Resource.id,
+     ResidueFactor.factor_type == "commodity",
+ ))\
  .join(Place, CountyAgReportRecord.geoid == Place.geoid)\
  .outerjoin(Observation, and_(
      Observation.record_id == CountyAgReportRecord.record_id,
@@ -266,8 +317,9 @@ commodity_direct_volumes = select(
  .outerjoin(Parameter, Observation.parameter_id == Parameter.id)\
  .outerjoin(Unit, Observation.unit_id == Unit.id)\
  .where(and_(
+     _non_substream_filter,
      get_min_year_filter(CountyAgReportRecord.data_year),
-     get_resource_filter(Resource),
+     get_volume_resource_filter(Resource),
      func.lower(Place.county_name).in_(["san joaquin", "stanislaus", "merced"])
  ))\
  .group_by(
@@ -279,6 +331,9 @@ commodity_direct_volumes = select(
      Place.state_name,
      CountyAgReportRecord.data_year,
      CountyAgReportRecord.record_id,
+     ResidueFactor.moisture_content,
+     ResidueFactor.processing_share,
+     ResidueFactor.collectible_fraction,
  ).subquery()
 
 
@@ -326,7 +381,30 @@ acreage_based_volumes = select(
      _path_d_acres_expr * func.coalesce(ResidueFactor.prune_trim_yield, ResidueFactor.factor_max)
  ).label("estimated_residue_volume_max"),
  literal("acreage_based").label("volume_source"),
- literal("dry_tons").label("biomass_unit")
+ literal("dry_tons").label("biomass_unit"),
+ # Sustainably collectible dry volumes & as-generated wet volume (#511)
+ (
+     _path_d_acres_expr
+     * func.coalesce(ResidueFactor.prune_trim_yield, ResidueFactor.factor_min)
+     * _collectible_multiplier_expr
+ ).label("estimated_collectible_volume_min"),
+ (
+     _path_d_acres_expr
+     * func.coalesce(ResidueFactor.prune_trim_yield, ResidueFactor.factor_mid)
+     * _collectible_multiplier_expr
+ ).label("estimated_collectible_volume_mid"),
+ (
+     _path_d_acres_expr
+     * func.coalesce(ResidueFactor.prune_trim_yield, ResidueFactor.factor_max)
+     * _collectible_multiplier_expr
+ ).label("estimated_collectible_volume_max"),
+ (
+     (_path_d_acres_expr * func.coalesce(ResidueFactor.prune_trim_yield, ResidueFactor.factor_mid))
+     / func.nullif(_dry_fraction_expr, 0.0)
+ ).label("estimated_wet_volume_mid"),
+ ResidueFactor.moisture_content,
+ ResidueFactor.processing_share,
+ ResidueFactor.collectible_fraction,
 ).select_from(UsdaCensusRecord)\
 .join(ResourceUsdaCommodityMap, ResourceUsdaCommodityMap.usda_commodity_id == UsdaCensusRecord.commodity_code)\
 .join(Resource, Resource.id == ResourceUsdaCommodityMap.resource_id)\
@@ -342,8 +420,9 @@ acreage_based_volumes = select(
 .outerjoin(Parameter, Observation.parameter_id == Parameter.id)\
 .outerjoin(ObsUnit, Observation.unit_id == ObsUnit.id)\
 .where(and_(
+  _non_substream_filter,
   get_min_year_filter(UsdaCensusRecord.year),
-  get_resource_filter(Resource),
+  get_volume_resource_filter(Resource),
   func.lower(Place.county_name).in_(["san joaquin", "stanislaus", "merced"])
 ))\
 .group_by(
@@ -359,13 +438,65 @@ acreage_based_volumes = select(
   ResidueFactor.factor_min,
   ResidueFactor.factor_mid,
   ResidueFactor.factor_max,
+  ResidueFactor.moisture_content,
+  ResidueFactor.processing_share,
+  ResidueFactor.collectible_fraction,
 ).subquery()
 
 
 
 # Path E: Census Production-based volume estimation
-# Uses USDA census production values × residue_factors (weight type)
-# This is specifically for crops like corn where we have census production data but not county ag report data
+# Uses USDA census production values × residue_factors (weight type).
+# Silage-vs-grain guard (#507): for corn, USDA Census 'tons' is whole-plant
+# corn silage (zero harvestable stover), whereas grain corn is reported in
+# bushels ('bu'/'bushels') and converted at 56 lb/bu = 0.028 short tons/bu.
+# Note: 56 lb/bu applies to field/grain corn (currently the only '%corn%' row
+# in usda_commodity is 'corn  all'; tighten if popcorn/sweet-corn variants are added).
+_CORN_BUSHEL_TO_TONS = 0.028
+_is_corn_commodity = func.lower(UsdaCommodity.name).like("%corn%")
+_path_e_production_expr = func.avg(
+    case(
+        (
+            and_(
+                func.lower(Parameter.name) == "production",
+                _is_corn_commodity,
+                func.lower(ObsUnit.name).in_(["bu", "bushels"]),
+            ),
+            Observation.value * _CORN_BUSHEL_TO_TONS,
+        ),
+        (
+            and_(
+                func.lower(Parameter.name) == "production",
+                ~_is_corn_commodity,
+                func.lower(ObsUnit.name) == "tons",
+            ),
+            Observation.value,
+        ),
+        else_=None,
+    )
+)
+_path_e_unit_expr = func.max(
+    case(
+        (
+            and_(
+                func.lower(Parameter.name) == "production",
+                _is_corn_commodity,
+                func.lower(ObsUnit.name).in_(["bu", "bushels"]),
+            ),
+            literal("tons"),
+        ),
+        (
+            and_(
+                func.lower(Parameter.name) == "production",
+                ~_is_corn_commodity,
+                func.lower(ObsUnit.name) == "tons",
+            ),
+            ObsUnit.name,
+        ),
+        else_=None,
+    )
+)
+
 census_production_based_volumes = select(
     Resource.id.label("resource_id"),
     Resource.name.label("resource_name"),
@@ -375,29 +506,38 @@ census_production_based_volumes = select(
     Place.state_name.label("state"),
     UsdaCensusRecord.year.label("dataset_year"),
     cast(UsdaCensusRecord.id, String).label("record_id"),
-    # Aggregate observations for production volume (preferring tons)
-    func.avg(case((and_(func.lower(Parameter.name) == "production", func.lower(ObsUnit.name) == "tons"), Observation.value), else_=None)).label("primary_product_volume"),
+    # Aggregate observations for production volume (grain bushels -> tons for corn; tons otherwise)
+    _path_e_production_expr.label("primary_product_volume"),
     # Harvested acres for the crop (census parameter is 'area harvested' in 'acres')
     _harvested_acres_expr.label("county_crop_acres"),
     # Capture unit from observations
-    func.max(case((and_(func.lower(Parameter.name) == "production", func.lower(ObsUnit.name) == "tons"), ObsUnit.name), else_=None)).label("volume_unit"),
+    _path_e_unit_expr.label("volume_unit"),
     # Residue factor values
     ResidueFactor.factor_min,
     ResidueFactor.factor_mid,
     ResidueFactor.factor_max,
     # Calculated volumes (min, mid, max)
-    (func.avg(case((and_(func.lower(Parameter.name) == "production", func.lower(ObsUnit.name) == "tons"), Observation.value), else_=None)) * ResidueFactor.factor_min).label("estimated_residue_volume_min"),
-    (func.avg(case((and_(func.lower(Parameter.name) == "production", func.lower(ObsUnit.name) == "tons"), Observation.value), else_=None)) * ResidueFactor.factor_mid).label("estimated_residue_volume_mid"),
-    (func.avg(case((and_(func.lower(Parameter.name) == "production", func.lower(ObsUnit.name) == "tons"), Observation.value), else_=None)) * ResidueFactor.factor_max).label("estimated_residue_volume_max"),
+    (_path_e_production_expr * ResidueFactor.factor_min).label("estimated_residue_volume_min"),
+    (_path_e_production_expr * ResidueFactor.factor_mid).label("estimated_residue_volume_mid"),
+    (_path_e_production_expr * ResidueFactor.factor_max).label("estimated_residue_volume_max"),
     literal("census_production_based").label("volume_source"),
-    literal("dry_tons").label("biomass_unit")
-).select_from(UsdaCensusRecord) .join(ResourceUsdaCommodityMap, ResourceUsdaCommodityMap.usda_commodity_id == UsdaCensusRecord.commodity_code) .join(Resource, Resource.id == ResourceUsdaCommodityMap.resource_id) .join(ResidueFactor, ResidueFactor.resource_id == Resource.id) .join(Place, UsdaCensusRecord.geoid == Place.geoid) .outerjoin(Observation, and_(
+    literal("dry_tons").label("biomass_unit"),
+    # Sustainably collectible dry volumes & as-generated wet volume (#511)
+    (_path_e_production_expr * ResidueFactor.factor_min * _collectible_multiplier_expr).label("estimated_collectible_volume_min"),
+    (_path_e_production_expr * ResidueFactor.factor_mid * _collectible_multiplier_expr).label("estimated_collectible_volume_mid"),
+    (_path_e_production_expr * ResidueFactor.factor_max * _collectible_multiplier_expr).label("estimated_collectible_volume_max"),
+    ((_path_e_production_expr * ResidueFactor.factor_mid) / func.nullif(_dry_fraction_expr, 0.0)).label("estimated_wet_volume_mid"),
+    ResidueFactor.moisture_content,
+    ResidueFactor.processing_share,
+    ResidueFactor.collectible_fraction,
+).select_from(UsdaCensusRecord) .join(UsdaCommodity, UsdaCensusRecord.commodity_code == UsdaCommodity.id) .join(ResourceUsdaCommodityMap, ResourceUsdaCommodityMap.usda_commodity_id == UsdaCensusRecord.commodity_code) .join(Resource, Resource.id == ResourceUsdaCommodityMap.resource_id) .join(ResidueFactor, ResidueFactor.resource_id == Resource.id) .join(Place, UsdaCensusRecord.geoid == Place.geoid) .outerjoin(Observation, and_(
      Observation.record_id == cast(UsdaCensusRecord.id, String),
      Observation.record_type == "usda_census_record"
  )) .outerjoin(Parameter, Observation.parameter_id == Parameter.id) .outerjoin(ObsUnit, Observation.unit_id == ObsUnit.id) .where(and_(
      ResidueFactor.factor_type == "weight",
+     _non_substream_filter,
      get_min_year_filter(UsdaCensusRecord.year),
-     get_resource_filter(Resource),
+     get_volume_resource_filter(Resource),
      func.lower(Place.county_name).in_(["san joaquin", "stanislaus", "merced"]),
      # Only include resources that don't have production data in county ag reports
      # to avoid double counting
@@ -417,7 +557,10 @@ census_production_based_volumes = select(
      UsdaCensusRecord.id,
      ResidueFactor.factor_min,
      ResidueFactor.factor_mid,
-     ResidueFactor.factor_max
+     ResidueFactor.factor_max,
+     ResidueFactor.moisture_content,
+     ResidueFactor.processing_share,
+     ResidueFactor.collectible_fraction,
  ).subquery()
 
 # Combined volume estimation view
@@ -458,7 +601,14 @@ mv_biomass_volume_estimate = union_all(
         cast(production_based_volumes.c.estimated_residue_volume_mid, Numeric).label("estimated_residue_volume_mid"),
         cast(production_based_volumes.c.estimated_residue_volume_max, Numeric).label("estimated_residue_volume_max"),
         cast(production_based_volumes.c.volume_source, String).label("volume_source"),
-        cast(production_based_volumes.c.biomass_unit, String).label("biomass_unit")
+        cast(production_based_volumes.c.biomass_unit, String).label("biomass_unit"),
+        cast(production_based_volumes.c.estimated_collectible_volume_min, Numeric).label("estimated_collectible_volume_min"),
+        cast(production_based_volumes.c.estimated_collectible_volume_mid, Numeric).label("estimated_collectible_volume_mid"),
+        cast(production_based_volumes.c.estimated_collectible_volume_max, Numeric).label("estimated_collectible_volume_max"),
+        cast(production_based_volumes.c.estimated_wet_volume_mid, Numeric).label("estimated_wet_volume_mid"),
+        cast(production_based_volumes.c.moisture_content, Numeric).label("moisture_content"),
+        cast(production_based_volumes.c.processing_share, Numeric).label("processing_share"),
+        cast(production_based_volumes.c.collectible_fraction, Numeric).label("collectible_fraction"),
     ).select_from(production_based_volumes),
     select(
         (func.row_number().over(
@@ -489,7 +639,14 @@ mv_biomass_volume_estimate = union_all(
         cast(census_based_volumes.c.estimated_residue_volume_mid, Numeric).label("estimated_residue_volume_mid"),
         cast(census_based_volumes.c.estimated_residue_volume_max, Numeric).label("estimated_residue_volume_max"),
         cast(census_based_volumes.c.volume_source, String).label("volume_source"),
-        cast(census_based_volumes.c.biomass_unit, String).label("biomass_unit")
+        cast(census_based_volumes.c.biomass_unit, String).label("biomass_unit"),
+        cast(census_based_volumes.c.estimated_collectible_volume_min, Numeric).label("estimated_collectible_volume_min"),
+        cast(census_based_volumes.c.estimated_collectible_volume_mid, Numeric).label("estimated_collectible_volume_mid"),
+        cast(census_based_volumes.c.estimated_collectible_volume_max, Numeric).label("estimated_collectible_volume_max"),
+        cast(census_based_volumes.c.estimated_wet_volume_mid, Numeric).label("estimated_wet_volume_mid"),
+        cast(census_based_volumes.c.moisture_content, Numeric).label("moisture_content"),
+        cast(census_based_volumes.c.processing_share, Numeric).label("processing_share"),
+        cast(census_based_volumes.c.collectible_fraction, Numeric).label("collectible_fraction"),
     ).select_from(census_based_volumes),
     select(
         (func.row_number().over(
@@ -520,7 +677,14 @@ mv_biomass_volume_estimate = union_all(
         cast(commodity_direct_volumes.c.estimated_residue_volume_mid, Numeric).label("estimated_residue_volume_mid"),
         cast(commodity_direct_volumes.c.estimated_residue_volume_max, Numeric).label("estimated_residue_volume_max"),
         cast(commodity_direct_volumes.c.volume_source, String).label("volume_source"),
-        cast(commodity_direct_volumes.c.biomass_unit, String).label("biomass_unit")
+        cast(commodity_direct_volumes.c.biomass_unit, String).label("biomass_unit"),
+        cast(commodity_direct_volumes.c.estimated_collectible_volume_min, Numeric).label("estimated_collectible_volume_min"),
+        cast(commodity_direct_volumes.c.estimated_collectible_volume_mid, Numeric).label("estimated_collectible_volume_mid"),
+        cast(commodity_direct_volumes.c.estimated_collectible_volume_max, Numeric).label("estimated_collectible_volume_max"),
+        cast(commodity_direct_volumes.c.estimated_wet_volume_mid, Numeric).label("estimated_wet_volume_mid"),
+        cast(commodity_direct_volumes.c.moisture_content, Numeric).label("moisture_content"),
+        cast(commodity_direct_volumes.c.processing_share, Numeric).label("processing_share"),
+        cast(commodity_direct_volumes.c.collectible_fraction, Numeric).label("collectible_fraction"),
     ).select_from(commodity_direct_volumes),
     select(
         (func.row_number().over(
@@ -551,7 +715,14 @@ mv_biomass_volume_estimate = union_all(
         cast(acreage_based_volumes.c.estimated_residue_volume_mid, Numeric).label("estimated_residue_volume_mid"),
         cast(acreage_based_volumes.c.estimated_residue_volume_max, Numeric).label("estimated_residue_volume_max"),
         cast(acreage_based_volumes.c.volume_source, String).label("volume_source"),
-        cast(acreage_based_volumes.c.biomass_unit, String).label("biomass_unit")
+        cast(acreage_based_volumes.c.biomass_unit, String).label("biomass_unit"),
+        cast(acreage_based_volumes.c.estimated_collectible_volume_min, Numeric).label("estimated_collectible_volume_min"),
+        cast(acreage_based_volumes.c.estimated_collectible_volume_mid, Numeric).label("estimated_collectible_volume_mid"),
+        cast(acreage_based_volumes.c.estimated_collectible_volume_max, Numeric).label("estimated_collectible_volume_max"),
+        cast(acreage_based_volumes.c.estimated_wet_volume_mid, Numeric).label("estimated_wet_volume_mid"),
+        cast(acreage_based_volumes.c.moisture_content, Numeric).label("moisture_content"),
+        cast(acreage_based_volumes.c.processing_share, Numeric).label("processing_share"),
+        cast(acreage_based_volumes.c.collectible_fraction, Numeric).label("collectible_fraction"),
     ).select_from(acreage_based_volumes),
     select(
         (func.row_number().over(
@@ -582,6 +753,13 @@ mv_biomass_volume_estimate = union_all(
         cast(census_production_based_volumes.c.estimated_residue_volume_mid, Numeric).label("estimated_residue_volume_mid"),
         cast(census_production_based_volumes.c.estimated_residue_volume_max, Numeric).label("estimated_residue_volume_max"),
         cast(census_production_based_volumes.c.volume_source, String).label("volume_source"),
-        cast(census_production_based_volumes.c.biomass_unit, String).label("biomass_unit")
+        cast(census_production_based_volumes.c.biomass_unit, String).label("biomass_unit"),
+        cast(census_production_based_volumes.c.estimated_collectible_volume_min, Numeric).label("estimated_collectible_volume_min"),
+        cast(census_production_based_volumes.c.estimated_collectible_volume_mid, Numeric).label("estimated_collectible_volume_mid"),
+        cast(census_production_based_volumes.c.estimated_collectible_volume_max, Numeric).label("estimated_collectible_volume_max"),
+        cast(census_production_based_volumes.c.estimated_wet_volume_mid, Numeric).label("estimated_wet_volume_mid"),
+        cast(census_production_based_volumes.c.moisture_content, Numeric).label("moisture_content"),
+        cast(census_production_based_volumes.c.processing_share, Numeric).label("processing_share"),
+        cast(census_production_based_volumes.c.collectible_fraction, Numeric).label("collectible_fraction"),
     ).select_from(census_production_based_volumes)
 )

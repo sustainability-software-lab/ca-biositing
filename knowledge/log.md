@@ -1,3 +1,21 @@
+## 2026-12-04
+* **Update**: Linked `decisions/ai-trailer-commit-msg-hook.md` to `decisions/ai-contribution-policy.md` (Enforces this policy at commit time).
+* **Creation**: Documented concept `decisions/ai-trailer-commit-msg-hook.md` (Enforce the AI attribution policy with a commit-msg hook).
+
+## 2026-12-02
+* **Update**: Updated concept `architecture/views-data-quality-filters.md`.
+* **Update**: Updated concept `architecture/views-data-quality-filters.md`.
+
+## 2026-12-01
+* **Update**: Updated concept `architecture/datamodels-auth.md`.
+
+## 2026-11-25
+* **Update**: Updated concept `architecture/migrations.md`.
+* **Update**: Updated concept `decisions/testing-sqlite-in-memory-fixtures.md`.
+* **Update**: Updated concept `architecture/migrations.md`.
+* **Update**: Updated concept `architecture/infra-db-reset.md`.
+* **Update**: Updated concept `architecture/datamodels-auth.md`.
+
 ## 2026-10-22
 * **Update**: Linked `facts/current-state.md` to `facts/issue-536-dedupe-report-a-bug.md` (Open issue).
 * **Update**: Linked `facts/current-state.md` to `facts/pr-514.md` (Latest large merge).
