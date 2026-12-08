@@ -29,8 +29,7 @@ from ._base_observations import mv_analytical_observations
 CURATED_PARAMETER_DESCRIPTIONS: dict[str, str] = {
     "moisture": (
         "The proportion of the sample that is water, determined from the mass lost "
-        "during oven drying. Moisture affects sample weight and is used to express "
-        "other results on a dry-mass basis."
+        "during oven drying."
     ),
     "total solids": (
         "The portion of the original sample remaining after moisture is removed by "
