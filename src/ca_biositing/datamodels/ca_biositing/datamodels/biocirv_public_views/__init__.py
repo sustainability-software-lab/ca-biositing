@@ -48,11 +48,17 @@ BIOCIRV_PUBLIC_ALLOWED_RESOURCES: tuple[str, ...] = (
     "walnut tree sticks",
 )
 
-# Materialized views in biocirv_public.
+# Materialized views in biocirv_public (Stage 1 analytical views).
 BIOCIRV_PUBLIC_VIEW_NAMES: tuple[str, ...] = (
     "mv_analytical_summary",
     "mv_resources",
     "mv_parameters",
+)
+
+# Geospatial materialized views in biocirv_public (PostGIS-backed).
+BIOCIRV_PUBLIC_GEOSPATIAL_VIEW_NAMES: tuple[str, ...] = (
+    "mv_infrastructure",
+    "mv_landiq_biomass_hex",
 )
 
 
@@ -144,15 +150,36 @@ def register_sqlite_udfs(engine_or_conn: Any) -> None:
 
 
 from .mv_analytical_summary import mv_analytical_summary  # noqa: E402
+from .mv_infrastructure import (  # noqa: E402
+    MV_INFRASTRUCTURE_CREATE_SQL,
+    MV_INFRASTRUCTURE_INDEXES,
+    MV_INFRASTRUCTURE_SELECT_SQL,
+    mv_infrastructure,
+)
+from .mv_landiq_biomass_hex import (  # noqa: E402
+    MV_LANDIQ_BIOMASS_HEX_CREATE_SQL,
+    MV_LANDIQ_BIOMASS_HEX_INDEXES,
+    MV_LANDIQ_BIOMASS_HEX_SELECT_SQL,
+    mv_landiq_biomass_hex,
+)
 from .mv_parameters import mv_parameters  # noqa: E402
 from .mv_resources import mv_resources  # noqa: E402
 
 __all__ = [
     "BIOCIRV_PUBLIC_ALLOWED_ANALYSIS_TYPES",
     "BIOCIRV_PUBLIC_ALLOWED_RESOURCES",
+    "BIOCIRV_PUBLIC_GEOSPATIAL_VIEW_NAMES",
     "BIOCIRV_PUBLIC_SCHEMA",
     "BIOCIRV_PUBLIC_VIEW_NAMES",
+    "MV_INFRASTRUCTURE_CREATE_SQL",
+    "MV_INFRASTRUCTURE_INDEXES",
+    "MV_INFRASTRUCTURE_SELECT_SQL",
+    "MV_LANDIQ_BIOMASS_HEX_CREATE_SQL",
+    "MV_LANDIQ_BIOMASS_HEX_INDEXES",
+    "MV_LANDIQ_BIOMASS_HEX_SELECT_SQL",
     "mv_analytical_summary",
+    "mv_infrastructure",
+    "mv_landiq_biomass_hex",
     "mv_parameters",
     "mv_resources",
     "register_sqlite_udfs",
