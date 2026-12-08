@@ -1,6 +1,6 @@
 """Give the local MCP database roles LOGIN and dev passwords (#602).
 
-Migration 0038 creates biocirv_mcp_ro and biocirv_test_cleanup as NOLOGIN.
+Migration 0039 creates biocirv_mcp_ro and biocirv_test_cleanup as NOLOGIN.
 This script enables login with publicly known dev passwords, so it is meant
 for a local database only. Its guards reduce the risk of hitting anything else
 but cannot prove the server is local: it refuses any host other than

@@ -40,7 +40,7 @@ TEST_CLEANUP_ROLE = "biocirv_test_cleanup"
 ROLES = (MCP_RO_ROLE, TEST_CLEANUP_ROLE)
 
 MCP_RO_SETTINGS = ("default_transaction_read_only=on", "statement_timeout=10s")
-# Keep these in sync with alembic/versions/0038_create_mcp_readonly_and_test_cleanup_roles.py
+# Keep these in sync with alembic/versions/0039_create_mcp_readonly_and_test_cleanup_roles.py
 # (the script cannot import the migration).
 MCP_RO_SCHEMAS = ("data_portal", "biocirv_public")
 MCP_RO_OBJECTS = (

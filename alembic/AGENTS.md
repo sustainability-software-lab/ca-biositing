@@ -197,7 +197,7 @@ ON data_portal.mv_biomass_search (id)
 ```
 
 **Grant readonly access** (to both read-only roles; `biocirv_mcp_ro` exists from
-`0038`):
+`0039`):
 
 ```python
 op.execute("GRANT SELECT ON data_portal.mv_biomass_search TO biocirv_readonly")

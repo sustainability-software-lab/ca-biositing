@@ -269,7 +269,7 @@ Roll it out to staging first, then production.
 | `biocirv-<env>-mcp-google-client-{id,secret}`           | Pulumi (no version)     | Versions added by hand in step 4    |
 | `biocirv-<env>-ro-biocirv_mcp_ro`                       | Pulumi (Cloud SQL user) | Read-only MCP login                 |
 | `biocirv-staging-test-cleanup-biocirv_test_cleanup`     | Pulumi (staging only)   | Production gets a NOLOGIN role only |
-| Roles `biocirv_mcp_ro`, `biocirv_test_cleanup` + grants | Alembic `0038`          | Checked by the migrate job (step 3) |
+| Roles `biocirv_mcp_ro`, `biocirv_test_cleanup` + grants | Alembic `0039`          | Checked by the migrate job (step 3) |
 
 `biocirv_mcp_ro` reads an allowlist, not whole schemas: every table and view in
 `data_portal` and `biocirv_public`, plus `public.resource`,
@@ -321,7 +321,7 @@ For each environment (staging, then production):
 2. **Deploy.** Merge (staging) or publish a release (production). CI deploys in
    two phases. Phase 1 (`cloud-deploy-infra-direct`) runs `pulumi up` for
    everything except the webservice, which creates the secrets and Cloud SQL
-   users; the migrate job then applies `0038`. Phase 2 (`cloud-deploy-direct`,
+   users; the migrate job then applies `0039`. Phase 2 (`cloud-deploy-direct`,
    in the `update-services` job) applies the webservice template, with its MCP
    env vars and secret mounts, and then the revisions are forced.
 3. **Verify.** The migrate job runs `scripts/check_readonly_auth_grants.py` and
@@ -356,9 +356,9 @@ For each environment (staging, then production):
 
    `biocirv_mcp_ro` must show
    `{default_transaction_read_only=on,statement_timeout=10s}` (session defaults;
-   see above). If `0038` failed on `ALTER ROLE` (Cloud SQL requires ADMIN OPTION
+   see above). If `0039` failed on `ALTER ROLE` (Cloud SQL requires ADMIN OPTION
    on the role; the whole migration rolls back), connect as `postgres` and
-   either set the values directly (`0038` skips settings that are already
+   either set the values directly (`0039` skips settings that are already
    present):
 
    ```sql
@@ -390,7 +390,7 @@ For each environment (staging, then production):
    Then rerun the migrate job.
 
    If `check_mcp_roles.py` reports `<role> has CREATE on schema public`,
-   migration `0038`'s `REVOKE CREATE ON SCHEMA public FROM PUBLIC` only warned
+   migration `0039`'s `REVOKE CREATE ON SCHEMA public FROM PUBLIC` only warned
    (biocirv_user neither owns schema `public` nor made the original grant).
    Connect as `postgres` and run (the first line keeps `biocirv_user`, which
    runs migrations, able to create objects in `public` once PUBLIC loses it):
