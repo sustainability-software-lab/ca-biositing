@@ -8,6 +8,9 @@ ci:
 default_language_version:
   node: lts
 
+# `pre-commit install` wires up both stages, so the commit-msg hook below runs.
+default_install_hook_types: [pre-commit, commit-msg]
+
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: "v6.0.0"
@@ -50,9 +53,14 @@ repos:
         entry: python3 scripts/check_no_generated_artifacts.py
         language: python
         pass_filenames: true
+      - id: check-ai-trailers
+        name: Enforce the AI attribution policy on the commit message
+        language: script
+        entry: .pre-commit-hooks/check-ai-trailers.py
+        stages: [commit-msg]
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
-    rev: "0.39.0"
+    rev: "0.40.0"
     hooks:
       - id: check-dependabot
       - id: check-github-workflows

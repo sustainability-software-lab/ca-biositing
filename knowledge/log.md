@@ -1,3 +1,7 @@
+## 2026-12-04
+* **Update**: Linked `decisions/ai-trailer-commit-msg-hook.md` to `decisions/ai-contribution-policy.md` (Enforces this policy at commit time).
+* **Creation**: Documented concept `decisions/ai-trailer-commit-msg-hook.md` (Enforce the AI attribution policy with a commit-msg hook).
+
 ## 2026-12-02
 * **Update**: Updated concept `architecture/views-data-quality-filters.md`.
 * **Update**: Updated concept `architecture/views-data-quality-filters.md`.

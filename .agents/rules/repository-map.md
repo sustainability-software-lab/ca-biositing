@@ -80,6 +80,7 @@ The API layer.
 ├── knowledge/             # OKF project memory, read and written with `pixi run okf` (okf-memory skill)
 ├── .devcontainer/         # Codespaces image: pixi (checksum-verified) + Claude Code, Codex, Copilot CLI, OpenCode, gh
 ├── .github/workflows/copilot-setup-steps.yml   # Copilot cloud agent setup: locked pixi env, warm pre-commit hooks
+├── .pre-commit-hooks/     # Local hook scripts (AI-trailer commit-msg check), their tests, and the AI-name allowlist
 ├── skills.json            # Third-party agent skills synced by `pixi run skills-sync`
 ├── skills.py              # The sync script behind `pixi run skills-sync`
 └── tests/agent_harness/   # Invariant tests for the harness (run in CI)
@@ -98,6 +99,7 @@ The API layer.
 | `trigger-etl.yml`, `trigger-etl-production.yml` | A completed deploy                                                                                               | Triggers the ETL pipeline when ETL code changed                                                                    |
 | `gh-pages.yml`                                  | Changes to the resource-info assets                                                                              | Validates them and publishes to GitHub Pages                                                                       |
 | `copilot-setup-steps.yml`                       | Changes to itself                                                                                                | Prepares the GitHub Copilot cloud agent's environment                                                              |
+| `pre-commit-hooks-tests.yml`                    | PRs and pushes to `main` touching `.pre-commit-hooks/` or itself                                                 | Runs the unit tests for the local hook scripts, which `pre-commit run --all-files` cannot exercise                 |
 
 [pre-commit.ci](https://pre-commit.ci) runs the pre-commit hooks on pull
 requests (see the badge in `README.md`), and Dependabot updates GitHub Actions

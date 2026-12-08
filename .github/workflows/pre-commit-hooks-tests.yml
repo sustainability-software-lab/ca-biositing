@@ -1,0 +1,46 @@
+# Unit tests for the local hook scripts under .pre-commit-hooks/.
+#
+# `pre-commit run --all-files` only runs pre-commit-stage hooks, so the
+# commit-msg hook in .pre-commit-hooks/check-ai-trailers.py is never exercised
+# by the normal quality gate. This workflow runs its tests instead.
+
+name: Pre-commit hook tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".pre-commit-hooks/**"
+      - ".github/workflows/pre-commit-hooks-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - ".pre-commit-hooks/**"
+      - ".github/workflows/pre-commit-hooks-tests.yml"
+
+permissions: {}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Keep pixi-version in step with every other pixi pin; see
+      # tests/agent_harness/test_lockfile.py.
+      - name: Install pixi and the default environment
+        uses: prefix-dev/setup-pixi@d3f436a425481402e6a95a1d1fc10331c708cd9e # v0.10.2
+        with:
+          pixi-version: v0.63.2
+          cache: true
+          locked: true
+
+      - name: Run hook unit tests
+        run: pixi run python -m unittest discover -s .pre-commit-hooks/tests -v
