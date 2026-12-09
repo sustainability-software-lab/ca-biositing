@@ -30,11 +30,9 @@ def health_check() -> dict[str, str]:
 # Auth endpoints are open (login must be accessible without a token)
 router.include_router(auth_router)
 
-# Data endpoints require a valid JWT
+# Data endpoints require a valid JWT or X-API-Key
 router.include_router(feedstocks_router, dependencies=[Depends(get_current_user)])
+router.include_router(geospatial_router, dependencies=[Depends(get_current_user)])
 
 # BioCirV Portal & QC Audit Workbench endpoints (isolated portal auth)
 router.include_router(qc_review.router)
-
-# Open, per-IP rate-limited geospatial endpoints over biocirv_public views
-router.include_router(geospatial_router)

@@ -11,7 +11,9 @@ from sqlalchemy import text
 from sqlmodel import Session
 
 from ca_biositing.datamodels.database import get_session
+from ca_biositing.datamodels.models import ApiUser
 from ca_biositing.webservice.config import config
+from ca_biositing.webservice.dependencies import get_current_user
 from ca_biositing.webservice.main import app
 from ca_biositing.webservice.services.geospatial_service import (
     MAX_PROXIMITY_ORIGINS,
@@ -39,16 +41,19 @@ def _reset_rate_limiter():
 
 @pytest.fixture
 def mocked_client():
-    """TestClient with get_session overridden to a MagicMock (no DB required)."""
+    """TestClient with get_session and get_current_user overridden (no DB required)."""
     mock_session = MagicMock(spec=Session)
+    mock_user = ApiUser(id=1, username="test_geospatial_user", hashed_password="x", disabled=False)
 
     def _override():
         yield mock_session
 
     app.dependency_overrides[get_session] = _override
+    app.dependency_overrides[get_current_user] = lambda: mock_user
     client = TestClient(app)
     yield client
     app.dependency_overrides.pop(get_session, None)
+    app.dependency_overrides.pop(get_current_user, None)
 
 
 def _get_live_pg_engine():
@@ -76,17 +81,42 @@ def live_pg_client():
     if engine is None:
         pytest.skip("Live PostgreSQL with biocirv_public geospatial views not available")
 
+    mock_user = ApiUser(id=1, username="test_geospatial_user", hashed_password="x", disabled=False)
+
     def _override():
         with Session(engine) as session:
             yield session
 
     app.dependency_overrides[get_session] = _override
+    app.dependency_overrides[get_current_user] = lambda: mock_user
     client = TestClient(app)
     yield client
     app.dependency_overrides.pop(get_session, None)
+    app.dependency_overrides.pop(get_current_user, None)
 
 
-# ── Unit & Validation Tests (no DB required) ─────────────────────────────────
+# ── Auth & Validation Tests (no DB required) ──────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/v1/geospatial/discovery/infrastructure",
+        "/v1/geospatial/infrastructure?facility_type=tomato_processor",
+        "/v1/geospatial/infrastructure/proximity?origin_facility_type=tomato_processor&target_facility_type=railway",
+        "/v1/geospatial/biomass/within-distance?resource=almond+shells&near_facility_type=railway",
+    ],
+)
+def test_geospatial_endpoints_require_authentication(path):
+    mock_session = MagicMock(spec=Session)
+    app.dependency_overrides[get_session] = lambda: mock_session
+    app.dependency_overrides.pop(get_current_user, None)
+    try:
+        client = TestClient(app)
+        resp = client.get(path)
+        assert resp.status_code == 401
+    finally:
+        app.dependency_overrides.pop(get_session, None)
 
 
 def test_list_infrastructure_rejects_partial_bbox(mocked_client):
@@ -214,11 +244,13 @@ def test_rate_limiter_thread_safety(mocked_client):
 
 def test_geospatial_500_redacts_internal_exception_details():
     mock_session = MagicMock(spec=Session)
+    mock_user = ApiUser(id=1, username="test_geospatial_user", hashed_password="x", disabled=False)
 
     def _override():
         yield mock_session
 
     app.dependency_overrides[get_session] = _override
+    app.dependency_overrides[get_current_user] = lambda: mock_user
     client = TestClient(app, raise_server_exceptions=False)
     try:
         with patch.object(
@@ -232,6 +264,7 @@ def test_geospatial_500_redacts_internal_exception_details():
             assert "secret internal SQL error" not in r.text
     finally:
         app.dependency_overrides.pop(get_session, None)
+        app.dependency_overrides.pop(get_current_user, None)
 
 
 def test_discovery_cache_ttl_and_mutation_isolation():
