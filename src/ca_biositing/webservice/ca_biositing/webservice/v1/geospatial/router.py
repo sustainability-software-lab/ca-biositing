@@ -7,6 +7,7 @@ bounded per-IP fixed-window rate limiter matching the `/v1/public` contract.
 
 from __future__ import annotations
 
+import ipaddress
 import threading
 import time
 from typing import Annotated, Optional
@@ -17,6 +18,7 @@ from ca_biositing.webservice.config import config
 from ca_biositing.webservice.dependencies import SessionDep
 from ca_biositing.webservice.exceptions import ParameterErrorException
 from ca_biositing.webservice.services.geospatial_service import (
+    MAX_GEOMETRY_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
     MAX_PAGE_SKIP,
     MAX_RADIUS_MILES,
@@ -43,7 +45,7 @@ def get_geospatial_pagination_params(
         100,
         ge=1,
         le=MAX_PAGE_LIMIT,
-        description="Maximum number of records to return (1-500)",
+        description="Maximum number of records to return (1-500; max 50 when include_geometry=true)",
     ),
 ) -> dict[str, int]:
     """Bounded pagination parameters (`0 <= skip <= 10000`, `1 <= limit <= 500`) for `/v1/geospatial`."""
@@ -59,16 +61,30 @@ def reset_geospatial_rate_limiter() -> None:
         _ip_rate_buckets.clear()
 
 
+def _normalize_ip_bucket_key(raw_ip: str) -> str:
+    """Group IPv6 clients by /64 prefix to prevent /128 rotation bucket-eviction attacks."""
+    cleaned = raw_ip.strip()[:64]
+    try:
+        addr = ipaddress.ip_address(cleaned)
+        if addr.version == 6:
+            return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+        return str(addr)
+    except ValueError:
+        return cleaned or "unknown"
+
+
 def _resolve_client_ip(request: Request) -> str:
     """Resolve client IP for rate limiting, ignoring spoofable leftmost X-Forwarded-For."""
     if config.public_rate_limit_trust_x_forwarded_for:
         forwarded_for = request.headers.get("X-Forwarded-For")
         if forwarded_for:
-            rightmost_hop = forwarded_for.split(",")[-1].strip()[:64]
-            if rightmost_hop:
-                return rightmost_hop
+            hops = [h.strip() for h in forwarded_for.split(",") if h.strip()]
+            trusted_hops = max(1, int(getattr(config, "public_rate_limit_trusted_proxy_hops", 1)))
+            if hops:
+                idx = max(0, len(hops) - trusted_hops)
+                return _normalize_ip_bucket_key(hops[idx])
     if request.client and request.client.host:
-        return request.client.host[:64]
+        return _normalize_ip_bucket_key(request.client.host)
     return "unknown"
 
 
@@ -90,9 +106,13 @@ def geospatial_rate_limit(request: Request) -> None:
             ]
             for ip in expired_ips:
                 del _ip_rate_buckets[ip]
-            while len(_ip_rate_buckets) >= _MAX_RATE_LIMIT_BUCKETS:
-                oldest_ip = next(iter(_ip_rate_buckets))
-                del _ip_rate_buckets[oldest_ip]
+            if len(_ip_rate_buckets) >= _MAX_RATE_LIMIT_BUCKETS:
+                # Prefer evicting non-throttled entries so throttled callers cannot reset bans.
+                victim = next(
+                    (ip for ip, (_, c) in _ip_rate_buckets.items() if c <= max_requests),
+                    next(iter(_ip_rate_buckets)),
+                )
+                del _ip_rate_buckets[victim]
 
         window_start, count = _ip_rate_buckets.get(client_ip, (now, 0))
         if (now - window_start) >= _RATE_LIMIT_WINDOW_SECONDS:
@@ -142,6 +162,7 @@ def list_infrastructure(
     pagination: GeospatialPaginationDep,
     facility_type: Optional[str] = Query(
         None,
+        max_length=250,
         description=(
             "Comma-separated facility_type values (e.g. 'tomato_processor' or "
             "'livestock_anaerobic_digester,msw_anaerobic_digester'). "
@@ -150,19 +171,28 @@ def list_infrastructure(
     ),
     category: Optional[str] = Query(
         None,
+        max_length=250,
         description="Comma-separated category values (conversion, energy, feedstock_source, processing, transport, waste)",
     ),
     county: Optional[str] = Query(
-        None, description="Comma-separated California county names (case-insensitive, e.g. 'merced,stanislaus')"
+        None,
+        max_length=250,
+        description="Comma-separated California county names (case-insensitive, e.g. 'merced,stanislaus')",
     ),
     region: Optional[str] = Query(
-        None, description="Comma-separated California region names (case-insensitive)"
+        None,
+        max_length=250,
+        description="Comma-separated California region names (case-insensitive)",
     ),
     search: Optional[str] = Query(
-        None, description="Case-insensitive substring search across facility name, commodity, and sub_type"
+        None,
+        max_length=100,
+        description="Case-insensitive substring search across facility name, commodity, and sub_type",
     ),
     commodity: Optional[str] = Query(
-        None, description="Case-insensitive substring filter on commodity/feedstock or name (e.g. 'almond')"
+        None,
+        max_length=100,
+        description="Case-insensitive substring filter on commodity/feedstock or name (e.g. 'almond')",
     ),
     has_capacity: Optional[bool] = Query(
         None, description="Filter to facilities with (true) or without (false) a headline capacity/throughput metric"
@@ -182,7 +212,7 @@ def list_infrastructure(
     ),
     include_geometry: bool = Query(
         False,
-        description="Include EPSG:4326 GeoJSON geometry on each item (default false to keep responses compact)",
+        description="Include simplified EPSG:4326 GeoJSON geometry on each item (default false; caps limit at 50)",
     ),
 ) -> dict:
     """Return California infrastructure facilities/segments with coordinates, headline throughput, and JSONB properties."""
@@ -191,6 +221,16 @@ def list_infrastructure(
         raise ParameterErrorException(
             "All four bounding-box parameters (min_lat, max_lat, min_lon, max_lon) must be provided together."
         )
+    if (
+        min_lat is not None
+        and max_lat is not None
+        and min_lon is not None
+        and max_lon is not None
+        and (min_lat > max_lat or min_lon > max_lon)
+    ):
+        raise ParameterErrorException(
+            "Invalid bounding box: min_lat must be <= max_lat and min_lon must be <= max_lon."
+        )
 
     radius_vals = (center_lat, center_lon, radius_miles)
     if any(v is not None for v in radius_vals) and not all(v is not None for v in radius_vals):
@@ -198,26 +238,34 @@ def list_infrastructure(
             "All three point-radius parameters (center_lat, center_lon, radius_miles) must be provided together."
         )
 
-    return GeospatialService.list_infrastructure(
-        session,
-        facility_type=facility_type,
-        category=category,
-        county=county,
-        region=region,
-        search=search,
-        commodity=commodity,
-        has_capacity=has_capacity,
-        min_lat=min_lat,
-        max_lat=max_lat,
-        min_lon=min_lon,
-        max_lon=max_lon,
-        center_lat=center_lat,
-        center_lon=center_lon,
-        radius_miles=radius_miles,
-        include_geometry=include_geometry,
-        skip=pagination["skip"],
-        limit=pagination["limit"],
-    )
+    if include_geometry and pagination["limit"] > MAX_GEOMETRY_PAGE_LIMIT:
+        raise ParameterErrorException(
+            f"limit cannot exceed {MAX_GEOMETRY_PAGE_LIMIT} when include_geometry=true."
+        )
+
+    try:
+        return GeospatialService.list_infrastructure(
+            session,
+            facility_type=facility_type,
+            category=category,
+            county=county,
+            region=region,
+            search=search,
+            commodity=commodity,
+            has_capacity=has_capacity,
+            min_lat=min_lat,
+            max_lat=max_lat,
+            min_lon=min_lon,
+            max_lon=max_lon,
+            center_lat=center_lat,
+            center_lon=center_lon,
+            radius_miles=radius_miles,
+            include_geometry=include_geometry,
+            skip=pagination["skip"],
+            limit=pagination["limit"],
+        )
+    except ValueError as exc:
+        raise ParameterErrorException(str(exc)) from exc
 
 
 @router.get(
@@ -227,18 +275,35 @@ def list_infrastructure(
 )
 def get_infrastructure_proximity_stats(
     session: SessionDep,
-    origin_facility_type: Optional[str] = Query(None, description="Comma-separated origin facility_type filter"),
-    origin_category: Optional[str] = Query(None, description="Comma-separated origin category filter"),
-    origin_search: Optional[str] = Query(None, description="Origin name/commodity/sub_type substring filter"),
-    origin_commodity: Optional[str] = Query(None, description="Origin commodity/feedstock filter (e.g. 'almond')"),
-    origin_county: Optional[str] = Query(None, description="Comma-separated origin county filter"),
+    origin_facility_type: Optional[str] = Query(
+        None, max_length=250, description="Comma-separated origin facility_type filter"
+    ),
+    origin_category: Optional[str] = Query(
+        None, max_length=250, description="Comma-separated origin category filter"
+    ),
+    origin_search: Optional[str] = Query(
+        None, max_length=100, description="Origin name/commodity/sub_type substring filter"
+    ),
+    origin_commodity: Optional[str] = Query(
+        None, max_length=100, description="Origin commodity/feedstock filter (e.g. 'almond')"
+    ),
+    origin_county: Optional[str] = Query(
+        None, max_length=250, description="Comma-separated origin county filter"
+    ),
     target_facility_type: Optional[str] = Query(
         None,
+        max_length=250,
         description="Comma-separated target facility_type filter (e.g. 'livestock_anaerobic_digester,msw_anaerobic_digester' or 'railway')",
     ),
-    target_category: Optional[str] = Query(None, description="Comma-separated target category filter"),
-    target_search: Optional[str] = Query(None, description="Target name/commodity/sub_type substring filter"),
-    target_commodity: Optional[str] = Query(None, description="Target commodity/feedstock filter"),
+    target_category: Optional[str] = Query(
+        None, max_length=250, description="Comma-separated target category filter"
+    ),
+    target_search: Optional[str] = Query(
+        None, max_length=100, description="Target name/commodity/sub_type substring filter"
+    ),
+    target_commodity: Optional[str] = Query(
+        None, max_length=100, description="Target commodity/feedstock filter"
+    ),
     radius_miles: Optional[float] = Query(
         None,
         gt=0.0,
@@ -252,11 +317,7 @@ def get_infrastructure_proximity_stats(
         description="Number of closest origin->target pairs to return (0-100)",
     ),
 ) -> dict:
-    """Compute PostGIS KNN nearest-neighbor distance statistics (mean, median, p90, min, max in miles).
-
-    Example: average distance of an almond processor from an anaerobic digester:
-    `origin_category=processing&origin_commodity=almond&target_facility_type=livestock_anaerobic_digester,msw_anaerobic_digester`
-    """
+    """Compute PostGIS KNN nearest-neighbor distance statistics (mean, median, p90, min, max in miles)."""
     has_origin = any(
         v and v.strip()
         for v in (origin_facility_type, origin_category, origin_search, origin_commodity, origin_county)
@@ -296,31 +357,43 @@ def get_infrastructure_proximity_stats(
 )
 def get_biomass_within_distance(
     session: SessionDep,
-    resource: str = Query(..., min_length=1, description="Normalized BioCirV resource name (e.g. 'almond shells')"),
+    resource: str = Query(
+        ..., min_length=1, max_length=100, description="Normalized BioCirV resource name (e.g. 'almond shells')"
+    ),
     radius_miles: float = Query(
         10.0, gt=0.0, le=MAX_RADIUS_MILES, description="Search radius in miles (0.1-250)"
     ),
     latitude: Optional[float] = Query(None, ge=32.0, le=42.5, description="Anchor point latitude (WGS84)"),
     longitude: Optional[float] = Query(None, ge=-125.0, le=-113.5, description="Anchor point longitude (WGS84)"),
     near_facility_type: Optional[str] = Query(
-        None, description="Comma-separated anchor infrastructure facility_type (e.g. 'railway')"
+        None, max_length=250, description="Comma-separated anchor infrastructure facility_type (e.g. 'railway')"
     ),
-    near_category: Optional[str] = Query(None, description="Comma-separated anchor infrastructure category"),
-    near_commodity: Optional[str] = Query(None, description="Anchor infrastructure commodity filter"),
-    near_search: Optional[str] = Query(None, description="Anchor infrastructure name/commodity search"),
-    county: Optional[str] = Query(None, description="Optional comma-separated county filter on biomass hexes"),
+    near_category: Optional[str] = Query(
+        None, max_length=250, description="Comma-separated anchor infrastructure category"
+    ),
+    near_commodity: Optional[str] = Query(
+        None, max_length=100, description="Anchor infrastructure commodity filter"
+    ),
+    near_search: Optional[str] = Query(
+        None, max_length=100, description="Anchor infrastructure name/commodity search"
+    ),
+    county: Optional[str] = Query(
+        None, max_length=250, description="Optional comma-separated county filter on biomass hexes"
+    ),
     include_hexes: bool = Query(True, description="Include matching 2 km hex cells in response"),
-    include_geometry: bool = Query(False, description="Include EPSG:4326 GeoJSON polygon on each hex"),
+    include_geometry: bool = Query(
+        False, description="Include simplified EPSG:4326 GeoJSON polygon on each hex (caps limit at 50)"
+    ),
     limit: int = Query(100, ge=1, le=MAX_PAGE_LIMIT, description="Maximum hex rows to return (1-500)"),
 ) -> dict:
-    """Aggregate LandIQ 2 km hex acreage and dry/collectible/wet biomass tons within `radius_miles`.
-
-    Example: almond shells within 10 miles of CA rail:
-    `resource=almond+shells&radius_miles=10&near_facility_type=railway`
-    """
+    """Aggregate LandIQ 2 km hex acreage and dry/collectible/wet biomass tons within `radius_miles`."""
     if (latitude is None) != (longitude is None):
         raise ParameterErrorException(
             "Both latitude and longitude must be provided together."
+        )
+    if include_geometry and limit > MAX_GEOMETRY_PAGE_LIMIT:
+        raise ParameterErrorException(
+            f"limit cannot exceed {MAX_GEOMETRY_PAGE_LIMIT} when include_geometry=true."
         )
 
     try:

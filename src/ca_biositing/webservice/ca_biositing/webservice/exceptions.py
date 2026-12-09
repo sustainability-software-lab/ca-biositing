@@ -108,3 +108,14 @@ class ServiceException(HTTPException):
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=message,
         )
+
+
+class GeospatialBusyException(HTTPException):
+    """Raised when the geospatial concurrency semaphore is saturated (503)."""
+
+    def __init__(self, message: str = "Geospatial service is busy; please retry shortly."):
+        super().__init__(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=message,
+            headers={"Retry-After": "2"},
+        )

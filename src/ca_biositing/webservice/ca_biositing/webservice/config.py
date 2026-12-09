@@ -145,6 +145,15 @@ class WebServiceConfig(BaseSettings):
             "PUBLIC_RATE_LIMIT_TRUST_X_FORWARDED_FOR",
         ),
     )
+    public_rate_limit_trusted_proxy_hops: int = Field(
+        default=1,
+        ge=1,
+        validation_alias=AliasChoices(
+            "public_rate_limit_trusted_proxy_hops",
+            "API_PUBLIC_RATE_LIMIT_TRUSTED_PROXY_HOPS",
+            "PUBLIC_RATE_LIMIT_TRUSTED_PROXY_HOPS",
+        ),
+    )
 
 
 # Global configuration instance
