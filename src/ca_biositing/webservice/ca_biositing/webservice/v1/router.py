@@ -11,6 +11,7 @@ from ca_biositing.webservice.dependencies import get_current_user
 from ca_biositing.webservice.v1.auth.router import router as auth_router
 from ca_biositing.webservice.v1.endpoints import qc_review
 from ca_biositing.webservice.v1.feedstocks import router as feedstocks_router
+from ca_biositing.webservice.v1.geospatial import router as geospatial_router
 
 # Create the main v1 router
 router = APIRouter(prefix="/v1")
@@ -34,3 +35,6 @@ router.include_router(feedstocks_router, dependencies=[Depends(get_current_user)
 
 # BioCirV Portal & QC Audit Workbench endpoints (isolated portal auth)
 router.include_router(qc_review.router)
+
+# Open, per-IP rate-limited geospatial endpoints over biocirv_public views
+router.include_router(geospatial_router)

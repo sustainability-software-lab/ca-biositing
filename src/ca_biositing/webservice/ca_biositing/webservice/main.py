@@ -89,6 +89,13 @@ async def general_exception_handler(request: Request, exc: Exception) -> JSONRes
     Returns:
         JSONResponse with error message
     """
+    logger.exception("Unhandled exception on %s", request.url.path)
+    path = request.url.path
+    if path == "/v1/geospatial" or path.startswith("/v1/geospatial/"):
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": "Internal server error"},
+        )
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={
