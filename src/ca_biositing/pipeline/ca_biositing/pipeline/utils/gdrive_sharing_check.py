@@ -20,6 +20,7 @@ GOOGLE_SHEET_MIME = "application/vnd.google-apps.spreadsheet"
 DRIVE_READONLY_SCOPES = ["https://www.googleapis.com/auth/drive.readonly"]
 _DRIVE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{20,}$")
 _SKIP_FILES = {"__init__.py", "factory.py"}
+_EXTRACT_MODULE_PREFIX = "ca_biositing.pipeline.etl.extract"
 
 
 @dataclass(frozen=True)
@@ -79,20 +80,54 @@ def default_flows_dir(extract_dir: Path) -> Optional[Path]:
 
 
 def _find_active_extractor_stems(flows_dir: Path) -> set[str]:
-    """Return extractor module stems referenced in any flow module."""
-    flow_sources = "\n".join(
-        path.read_text(encoding="utf-8")
-        for path in sorted(flows_dir.glob("*.py"))
-        if path.name != "__init__.py"
-    )
-    return set(re.findall(r"\b[a-zA-Z_][a-zA-Z0-9_]*\b", flow_sources))
+    """Return extractor module stems imported by any flow module via AST."""
+    stems: set[str] = set()
+    for path in sorted(flows_dir.glob("*.py")):
+        if path.name == "__init__.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module:
+                mod = node.module
+                if mod == _EXTRACT_MODULE_PREFIX or mod.endswith(".etl.extract"):
+                    for alias in node.names:
+                        if alias.name != "*":
+                            stems.add(alias.name)
+                elif mod.startswith(f"{_EXTRACT_MODULE_PREFIX}."):
+                    remainder = mod[len(_EXTRACT_MODULE_PREFIX) + 1 :]
+                    stems.add(remainder.split(".", 1)[0])
+                elif ".etl.extract." in mod:
+                    remainder = mod.split(".etl.extract.", 1)[1]
+                    stems.add(remainder.split(".", 1)[0])
+            elif isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name.startswith(f"{_EXTRACT_MODULE_PREFIX}."):
+                        remainder = alias.name[len(_EXTRACT_MODULE_PREFIX) + 1 :]
+                        stems.add(remainder.split(".", 1)[0])
+    return stems
 
 
-def _str_constant(node: ast.AST) -> Optional[str]:
+def _str_constant(node: Optional[ast.AST]) -> Optional[str]:
     """Return the string value if ``node`` is a non-empty string literal."""
     if isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value:
         return node.value
     return None
+
+
+def _iter_assigned_strings(stmt: ast.stmt) -> list[tuple[str, str]]:
+    """Extract ``(name, value)`` pairs from ``Assign`` and ``AnnAssign`` statements."""
+    pairs: list[tuple[str, str]] = []
+    if isinstance(stmt, ast.Assign):
+        val = _str_constant(stmt.value)
+        if val is not None:
+            for target in stmt.targets:
+                if isinstance(target, ast.Name):
+                    pairs.append((target.id, val))
+    elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
+        val = _str_constant(stmt.value)
+        if val is not None:
+            pairs.append((stmt.target.id, val))
+    return pairs
 
 
 def _extract_targets_from_file(path: Path) -> list[DriveTarget]:
@@ -104,50 +139,53 @@ def _extract_targets_from_file(path: Path) -> list[DriveTarget]:
     targets: list[DriveTarget] = []
 
     def _collect_from_body(body: list[ast.stmt]) -> None:
-        file_names: list[str] = []
-        mime_type: Optional[str] = None
-        for stmt in body:
-            if isinstance(stmt, ast.Assign):
-                val = _str_constant(stmt.value)
-                if val is None:
-                    continue
-                for target in stmt.targets:
-                    if not isinstance(target, ast.Name):
-                        continue
-                    if target.id == "GSHEET_NAME":
-                        targets.append(
-                            DriveTarget(
-                                identifier=val,
-                                kind="gsheet",
-                                lookup_by="name_or_id",
-                                mime_type=GOOGLE_SHEET_MIME,
-                                sources=(rel_name,),
-                            )
-                        )
-                    elif target.id == "GSHEET_ID":
-                        targets.append(
-                            DriveTarget(
-                                identifier=val,
-                                kind="gsheet",
-                                lookup_by="id",
-                                mime_type=GOOGLE_SHEET_MIME,
-                                sources=(rel_name,),
-                            )
-                        )
-                    elif target.id == "FILE_NAME":
-                        file_names.append(val)
-                    elif target.id == "MIME_TYPE":
-                        mime_type = val
-        for fname in file_names:
-            targets.append(
-                DriveTarget(
-                    identifier=fname,
-                    kind="gdrive_file",
-                    lookup_by="name",
-                    mime_type=mime_type,
-                    sources=(rel_name,),
+        pending_file_name: Optional[str] = None
+        current_mime_type: Optional[str] = None
+
+        def _flush_pending_file() -> None:
+            nonlocal pending_file_name
+            if pending_file_name is not None:
+                targets.append(
+                    DriveTarget(
+                        identifier=pending_file_name,
+                        kind="gdrive_file",
+                        lookup_by="name",
+                        mime_type=current_mime_type,
+                        sources=(rel_name,),
+                    )
                 )
-            )
+                pending_file_name = None
+
+        for stmt in body:
+            for var_name, val in _iter_assigned_strings(stmt):
+                if var_name == "GSHEET_NAME":
+                    targets.append(
+                        DriveTarget(
+                            identifier=val,
+                            kind="gsheet",
+                            lookup_by="name_or_id",
+                            mime_type=GOOGLE_SHEET_MIME,
+                            sources=(rel_name,),
+                        )
+                    )
+                elif var_name == "GSHEET_ID":
+                    targets.append(
+                        DriveTarget(
+                            identifier=val,
+                            kind="gsheet",
+                            lookup_by="id",
+                            mime_type=GOOGLE_SHEET_MIME,
+                            sources=(rel_name,),
+                        )
+                    )
+                elif var_name == "FILE_NAME":
+                    _flush_pending_file()
+                    pending_file_name = val
+                elif var_name == "MIME_TYPE":
+                    current_mime_type = val
+                    _flush_pending_file()
+
+        _flush_pending_file()
 
     _collect_from_body(tree.body)
 
@@ -200,9 +238,9 @@ def discover_extractor_targets(
     resolved_flows = (
         flows_dir if flows_dir is not None else default_flows_dir(resolved_extract)
     )
-    active_tokens: Optional[set[str]] = None
+    active_stems: Optional[set[str]] = None
     if not include_unused and resolved_flows is not None and resolved_flows.is_dir():
-        active_tokens = _find_active_extractor_stems(resolved_flows)
+        active_stems = _find_active_extractor_stems(resolved_flows)
 
     merged: dict[tuple[str, str, str, Optional[str]], dict[str, Any]] = {}
     skipped: list[str] = []
@@ -213,7 +251,7 @@ def discover_extractor_targets(
         file_targets = _extract_targets_from_file(path)
         if not file_targets:
             continue
-        if active_tokens is not None and path.stem not in active_tokens:
+        if active_stems is not None and path.stem not in active_stems:
             skipped.append(path.name)
             continue
 
@@ -251,7 +289,11 @@ def read_service_account_email(credentials_path: str | Path) -> str:
     """Read ``client_email`` from a Google service account JSON file."""
     with Path(credentials_path).open("r", encoding="utf-8") as fh:
         data = json.load(fh)
-    return str(data.get("client_email", "<unknown>"))
+    if not isinstance(data, dict) or not data.get("client_email"):
+        raise ValueError(
+            f"Service account credentials file is missing 'client_email': {credentials_path}"
+        )
+    return str(data["client_email"])
 
 
 def build_drive_service(credentials_path: str | Path) -> Any:
@@ -276,6 +318,7 @@ def _list_visible_drive_files(drive_service: Any) -> list[dict[str, Any]]:
             drive_service.files()
             .list(
                 q="trashed = false",
+                corpora="allDrives",
                 pageSize=1000,
                 fields="nextPageToken, files(id, name, mimeType)",
                 supportsAllDrives=True,
@@ -292,8 +335,25 @@ def _list_visible_drive_files(drive_service: Any) -> list[dict[str, Any]]:
     return files
 
 
+def _http_error_status(exc: Exception) -> Optional[int]:
+    """Extract the numeric HTTP status code from a Google API HttpError."""
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int):
+        return status
+    resp = getattr(exc, "resp", None)
+    resp_status = getattr(resp, "status", None)
+    return int(resp_status) if resp_status is not None else None
+
+
 def _check_file_by_id(drive_service: Any, file_id: str) -> bool:
-    """Check whether a specific file ID is accessible and not trashed."""
+    """Check whether a specific file ID is accessible and not trashed.
+
+    Returns False for HTTP 403/404 (unshared or non-existent). Re-raises
+    other API, auth, or network errors so transient failures are not
+    misreported as missing Drive permissions.
+    """
+    from googleapiclient.errors import HttpError
+
     try:
         meta = (
             drive_service.files()
@@ -304,8 +364,10 @@ def _check_file_by_id(drive_service: Any, file_id: str) -> bool:
             )
             .execute()
         )
-    except Exception:
-        return False
+    except HttpError as exc:
+        if _http_error_status(exc) in (403, 404):
+            return False
+        raise
     return bool(meta) and not meta.get("trashed", False)
 
 
@@ -379,16 +441,12 @@ def check_gdrive_sharing(
     resolved_creds = Path(
         credentials_path or os.getenv("CREDENTIALS_PATH", "credentials.json")
     )
-    if drive_service is None and not resolved_creds.is_file():
+    if not resolved_creds.is_file():
         raise FileNotFoundError(
             f"Google service account credentials file not found: {resolved_creds}"
         )
 
-    client_email = (
-        read_service_account_email(resolved_creds)
-        if resolved_creds.is_file()
-        else "<mock-service-account>"
-    )
+    client_email = read_service_account_email(resolved_creds)
     discovery = discover_extractor_targets(
         extract_dir=extract_dir,
         flows_dir=flows_dir,
@@ -421,8 +479,8 @@ def format_report(result: SharingCheckResult) -> str:
     if result.missing:
         lines.append("")
         lines.append(
-            f"MISSING / UNSHARED FILES — share each item with Viewer access to "
-            f"{result.client_email}:"
+            f"MISSING / UNSHARED FILES — share each item with Viewer access "
+            f"(or Editor for sheets requiring QC write-back) to {result.client_email}:"
         )
         for target in result.missing:
             kind_tag = "Google Sheet" if target.kind == "gsheet" else "Drive File"

@@ -63,7 +63,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint. Returns 0 on success, 1 when unshared files are found."""
+    """CLI entrypoint.
+
+    Exit codes:
+        0: All targets are accessible (or ``--dry-run`` succeeded).
+        1: One or more required Google Sheets / Drive files are unshared.
+        2: Configuration, credentials, or Google API error.
+    """
     args = parse_args(argv)
 
     if args.dry_run:
@@ -96,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
             flows_dir=args.flows_dir,
             include_unused=args.include_unused,
         )
-    except FileNotFoundError as exc:
+    except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 2
 

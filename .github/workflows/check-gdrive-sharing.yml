@@ -1,13 +1,31 @@
 # Preflight check verifying that all Google Sheets and Google Drive files
-# referenced by pipeline extractors are shared with the active staging and
-# production service accounts before changes are merged.
+# referenced by pipeline extractors are shared with the active service accounts.
+#
+# Security scoping:
+# - Staging runs on same-repo PRs (matching deploy-staging.yml preview), pushes
+#   to main, and workflow_dispatch; fork PRs skip gracefully.
+# - Production NEVER runs on pull_request — only on pushes to main or manual
+#   workflow_dispatch (under the protected `production` GitHub environment),
+#   preventing any PR branch from assuming the production deployer SA.
 name: Check Google Drive Sharing
 
 on:
   pull_request:
     paths:
       - "src/ca_biositing/pipeline/ca_biositing/pipeline/etl/extract/**"
+      - "src/ca_biositing/pipeline/ca_biositing/pipeline/flows/**"
       - "src/ca_biositing/pipeline/ca_biositing/pipeline/utils/gdrive_sharing_check.py"
+      - "resources/prefect/run_prefect_flow.py"
+      - "scripts/check_gdrive_sharing.py"
+      - ".github/workflows/check-gdrive-sharing.yml"
+  push:
+    branches:
+      - main
+    paths:
+      - "src/ca_biositing/pipeline/ca_biositing/pipeline/etl/extract/**"
+      - "src/ca_biositing/pipeline/ca_biositing/pipeline/flows/**"
+      - "src/ca_biositing/pipeline/ca_biositing/pipeline/utils/gdrive_sharing_check.py"
+      - "resources/prefect/run_prefect_flow.py"
       - "scripts/check_gdrive_sharing.py"
       - ".github/workflows/check-gdrive-sharing.yml"
   workflow_dispatch:
@@ -30,82 +48,126 @@ env:
   GCP_PROJECT: biocirv-470318
 
 jobs:
-  check-sharing:
-    name: Verify Drive Sharing (${{ matrix.env_name }})
-    # Gate to same-repo PRs (or manual dispatch) where WIF/secrets are available;
-    # skip gracefully on fork PRs.
+  check-staging:
+    name: Verify Drive Sharing (staging)
+    # Gate to same-repo PRs, pushes to main, or manual dispatch; skip fork PRs.
     if: >-
-      github.event_name == 'workflow_dispatch' || (github.event_name ==
-      'pull_request' &&
+      (github.event_name == 'workflow_dispatch' &&
+       inputs.environment != 'production') ||
+      github.event_name == 'push' || (github.event_name == 'pull_request' &&
        github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - env_name: staging
-            wif_provider: "projects/194468397458/locations/global/workloadIdentityPools/github-actions-staging/providers/github-oidc-staging"
-            deployer_sa: "biocirv-staging-gh-deploy@biocirv-470318.iam.gserviceaccount.com"
-            secret_id: "biocirv-staging-gsheets-credentials"
-          - env_name: production
-            wif_provider: "projects/194468397458/locations/global/workloadIdentityPools/github-actions-production/providers/github-oidc-production"
-            deployer_sa: "biocirv-prod-gh-deploy@biocirv-470318.iam.gserviceaccount.com"
-            secret_id: "biocirv-production-gsheets-credentials"
-
     steps:
-      - name: Skip unselected environment on workflow_dispatch
-        id: filter
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && \
-             [ "${{ inputs.environment }}" != "both" ] && \
-             [ "${{ inputs.environment }}" != "${{ matrix.env_name }}" ]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Skipping ${{ matrix.env_name }} (selected: ${{ inputs.environment }})"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Checkout repository
-        if: steps.filter.outputs.run == 'true'
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
-      - name: Authenticate to GCP
-        if: steps.filter.outputs.run == 'true'
+      - name: Authenticate to GCP (staging)
         uses: google-github-actions/auth@v3
         with:
-          workload_identity_provider: ${{ matrix.wif_provider }}
-          service_account: ${{ matrix.deployer_sa }}
+          workload_identity_provider: "projects/194468397458/locations/global/workloadIdentityPools/github-actions-staging/providers/github-oidc-staging"
+          service_account: "biocirv-staging-gh-deploy@biocirv-470318.iam.gserviceaccount.com"
 
       - name: Set up Cloud SDK
-        if: steps.filter.outputs.run == 'true'
         uses: google-github-actions/setup-gcloud@v3
 
       - name: Set up pixi
-        if: steps.filter.outputs.run == 'true'
         uses: prefix-dev/setup-pixi@v0.10.2
         with:
           pixi-version: v0.63.2
           environments: etl
 
-      - name: Fetch service account credentials and verify Drive sharing
-        if: steps.filter.outputs.run == 'true'
+      - name: Fetch staging credentials and verify Drive sharing
         env:
-          SECRET_ID: ${{ matrix.secret_id }}
+          SECRET_ID: "biocirv-staging-gsheets-credentials"
         run: |
           set -euo pipefail
-          CREDS_FILE="${RUNNER_TEMP}/gsheets-credentials-${{ matrix.env_name }}.json"
+          CREDS_FILE="${RUNNER_TEMP}/gsheets-credentials-staging.json"
+          trap 'rm -f "${CREDS_FILE}"' EXIT
           umask 077
           gcloud secrets versions access latest \
             --secret="${SECRET_ID}" \
             --project="${GCP_PROJECT}" > "${CREDS_FILE}"
+          python3 -c '
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          for key in ("private_key", "private_key_id"):
+              val = data.get(key)
+              if val:
+                  for line in str(val).splitlines():
+                      if line:
+                          print(f"::add-mask::{line}")
+          ' "${CREDS_FILE}"
           pixi run -e etl python scripts/check_gdrive_sharing.py \
             --credentials "${CREDS_FILE}"
 
       - name: Clean up temporary credentials
         if: always()
-        run:
-          rm -f "${RUNNER_TEMP}/gsheets-credentials-${{ matrix.env_name }}.json"
+        run: rm -f "${RUNNER_TEMP}/gsheets-credentials-staging.json"
+
+  check-production:
+    name: Verify Drive Sharing (production)
+    # Never run against production on pull_request; only on main pushes or manual dispatch.
+    if: >-
+      github.event_name == 'push' || (github.event_name == 'workflow_dispatch'
+      &&
+       inputs.environment != 'staging')
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Authenticate to GCP (production)
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: "projects/194468397458/locations/global/workloadIdentityPools/github-actions-production/providers/github-oidc-production"
+          service_account: "biocirv-prod-gh-deploy@biocirv-470318.iam.gserviceaccount.com"
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+
+      - name: Set up pixi
+        uses: prefix-dev/setup-pixi@v0.10.2
+        with:
+          pixi-version: v0.63.2
+          environments: etl
+
+      - name: Fetch production credentials and verify Drive sharing
+        env:
+          SECRET_ID: "biocirv-production-gsheets-credentials"
+        run: |
+          set -euo pipefail
+          CREDS_FILE="${RUNNER_TEMP}/gsheets-credentials-production.json"
+          trap 'rm -f "${CREDS_FILE}"' EXIT
+          umask 077
+          gcloud secrets versions access latest \
+            --secret="${SECRET_ID}" \
+            --project="${GCP_PROJECT}" > "${CREDS_FILE}"
+          python3 -c '
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          for key in ("private_key", "private_key_id"):
+              val = data.get(key)
+              if val:
+                  for line in str(val).splitlines():
+                      if line:
+                          print(f"::add-mask::{line}")
+          ' "${CREDS_FILE}"
+          pixi run -e etl python scripts/check_gdrive_sharing.py \
+            --credentials "${CREDS_FILE}"
+
+      - name: Clean up temporary credentials
+        if: always()
+        run: rm -f "${RUNNER_TEMP}/gsheets-credentials-production.json"

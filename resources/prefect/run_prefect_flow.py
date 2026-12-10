@@ -45,21 +45,43 @@ AVAILABLE_FLOWS = {
     "wastewater_treatment_plants": "ca_biositing.pipeline.flows.wastewater_treatment_plants.wastewater_treatment_plants_flow",
 }
 
-@task(name="Verify Google Drive sharing", retries=1, retry_delay_seconds=10)
+@task(name="Verify Google Drive sharing")
 def verify_gdrive_sharing_task():
-    """Preflight check ensuring all extractor Google Sheets/Drive files are shared."""
+    """Preflight check ensuring all extractor Google Sheets/Drive files are shared.
+
+    Advisory by default so non-Drive sub-flows (e.g., USDA, LandIQ, geography)
+    still run when a single sheet is unshared or local credentials are absent.
+    Set ``GDRIVE_PREFLIGHT_STRICT=1`` to fail the master flow immediately.
+    """
+    import os
     from ca_biositing.pipeline.utils.gdrive_sharing_check import (
         check_gdrive_sharing,
         format_report,
     )
 
     logger = get_run_logger()
+    strict = os.getenv("GDRIVE_PREFLIGHT_STRICT", "").lower() in ("1", "true", "yes")
     logger.info("Running Google Drive sharing preflight check...")
-    result = check_gdrive_sharing()
+
+    try:
+        result = check_gdrive_sharing()
+    except FileNotFoundError as exc:
+        logger.warning(f"Skipping Google Drive sharing preflight check: {exc}")
+        if strict:
+            raise
+        return
+    except Exception as exc:
+        logger.error(f"Google Drive sharing preflight check errored: {exc}")
+        if strict:
+            raise
+        return
+
     report = format_report(result)
     if not result.ok:
         logger.error(report)
-        raise RuntimeError(report)
+        if strict:
+            raise RuntimeError(report)
+        return
     logger.info(report)
 
 
