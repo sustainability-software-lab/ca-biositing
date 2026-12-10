@@ -30,7 +30,8 @@ AVAILABLE_FLOWS = {
     "food_manufacturers_carb": "ca_biositing.pipeline.flows.food_manufacturers_carb.food_manufacturers_carb_flow",
     "food_manufacturers_epa": "ca_biositing.pipeline.flows.food_manufacturers_epa.food_manufacturers_epa_flow",
     "crude_oil_pipelines": "ca_biositing.pipeline.flows.crude_oil_pipelines.crude_oil_pipelines_flow",
-    "railways": "ca_biositing.pipeline.flows.railways.railways_flow",
+    # Temporarily disabled: full US_Railways.geojson OOMs the 2Gi Cloud Run worker (#633)
+    # "railways": "ca_biositing.pipeline.flows.railways.railways_flow",
     "petroleum_pipelines": "ca_biositing.pipeline.flows.petroleum_pipelines.petroleum_pipelines_flow",
     "biosolids_facilities": "ca_biositing.pipeline.flows.biosolids_facilities.biosolids_facilities_flow",
     "cafo_manure_locations": "ca_biositing.pipeline.flows.cafo_manure_locations.cafo_manure_locations_flow",
