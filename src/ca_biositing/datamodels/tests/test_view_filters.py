@@ -304,3 +304,31 @@ def test_data_portal_views_exclude_ultimate_records():
     ):
         sql = compile_sql(view_expr).lower()
         assert "ultimate_record" not in sql
+
+
+def test_compile_mv_fixes_recreates_cross_schema_dependents():
+    """Guard against --schema data_portal CASCADE-dropping biocirv_public.mv_landiq_biomass_hex."""
+    import importlib.util
+    from pathlib import Path
+
+    script_path = Path(__file__).resolve().parents[4] / "scripts" / "compile_mv_fixes.py"
+    spec = importlib.util.spec_from_file_location("compile_mv_fixes", script_path)
+    assert spec is not None and spec.loader is not None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    content = mod.generate_migration_content(
+        revision_id="0099",
+        down_revision="0098",
+        message="test cascade guard",
+        schema_filter="data_portal",
+    )
+    assert "CREATE MATERIALIZED VIEW biocirv_public.mv_landiq_biomass_hex AS" in content
+    assert (
+        content.index("CREATE MATERIALIZED VIEW data_portal.mv_biomass_volume_estimate AS")
+        < content.index("CREATE MATERIALIZED VIEW biocirv_public.mv_landiq_biomass_hex AS")
+    )
+    assert (
+        content.index("DROP MATERIALIZED VIEW IF EXISTS biocirv_public.mv_landiq_biomass_hex CASCADE")
+        < content.index("DROP MATERIALIZED VIEW IF EXISTS data_portal.mv_biomass_volume_estimate CASCADE")
+    )
