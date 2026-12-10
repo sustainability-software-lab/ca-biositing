@@ -45,6 +45,24 @@ AVAILABLE_FLOWS = {
     "wastewater_treatment_plants": "ca_biositing.pipeline.flows.wastewater_treatment_plants.wastewater_treatment_plants_flow",
 }
 
+@task(name="Verify Google Drive sharing", retries=1, retry_delay_seconds=10)
+def verify_gdrive_sharing_task():
+    """Preflight check ensuring all extractor Google Sheets/Drive files are shared."""
+    from ca_biositing.pipeline.utils.gdrive_sharing_check import (
+        check_gdrive_sharing,
+        format_report,
+    )
+
+    logger = get_run_logger()
+    logger.info("Running Google Drive sharing preflight check...")
+    result = check_gdrive_sharing()
+    report = format_report(result)
+    if not result.ok:
+        logger.error(report)
+        raise RuntimeError(report)
+    logger.info(report)
+
+
 @task(name="Refresh materialized views", retries=3, retry_delay_seconds=30)
 def refresh_materialized_views_task():
     """Refreshes all materialized views once ETL data loads are complete."""
@@ -69,6 +87,7 @@ def master_flow():
     """
     logger = get_run_logger()
     logger.info("Running master ETL flow...")
+    verify_gdrive_sharing_task()
     for flow_name, flow_path in AVAILABLE_FLOWS.items():
         try:
             logger.info(f"--- Running sub-flow: {flow_name} ---")
