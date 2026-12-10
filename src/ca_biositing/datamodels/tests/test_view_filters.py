@@ -11,9 +11,12 @@ from sqlalchemy.dialects import postgresql
 
 from ca_biositing.datamodels import views as ca_views
 from ca_biositing.datamodels.data_portal_views import (
+    mv_biomass_availability,
     mv_biomass_composition,
+    mv_biomass_end_uses,
     mv_biomass_fermentation,
     mv_biomass_gasification,
+    mv_biomass_pricing,
     mv_biomass_sample_stats,
     mv_biomass_search,
     mv_biomass_volume_estimate,
@@ -283,3 +286,21 @@ def test_excluded_experiments_and_global_rsd_filters_in_all_analytical_views():
         assert "prox_furnace_fail" in sql
         assert "comp_glucan_fail" in sql
         assert "comp_xylan_fail" in sql
+
+
+def test_data_portal_views_exclude_ultimate_records():
+    """Verify ultimate_record is excluded from all data_portal views."""
+    for view_expr in (
+        mv_biomass_availability,
+        mv_biomass_composition,
+        mv_biomass_end_uses,
+        mv_biomass_fermentation,
+        mv_biomass_gasification,
+        mv_biomass_pricing,
+        mv_biomass_sample_stats,
+        mv_biomass_search,
+        mv_biomass_volume_estimate,
+        mv_usda_county_production,
+    ):
+        sql = compile_sql(view_expr).lower()
+        assert "ultimate_record" not in sql
