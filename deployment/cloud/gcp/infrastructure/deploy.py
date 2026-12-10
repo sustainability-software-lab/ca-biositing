@@ -7,10 +7,12 @@ import pulumi
 from pulumi import automation as auto
 
 from config import (
+    ADMIN_EMAIL,
     BACKEND_URL,
     PROJECT_NAME,
     STACK_NAME,
     configure_stack,
+    MCP_HOST,
 )
 
 # Import module functions (each creates a group of resources)
@@ -28,6 +30,11 @@ from wif import create_wif
 
 def pulumi_program():
     """Inline Pulumi program defining all GCP infrastructure."""
+    if not ADMIN_EMAIL:
+        raise ValueError(
+            "ADMIN_EMAIL must be set (seed-admin job email) before running Pulumi"
+        )
+
     # 1. Enable required GCP APIs — downstream resources depend on these.
     api_services = enable_apis()
 
@@ -111,6 +118,22 @@ def pulumi_program():
         "admin_password_secret_name",
         secret_resources.admin_password_sm.name,
     )
+    pulumi.export(
+        "portal_jwt_secret_name", secret_resources.portal_jwt_secret_sm.name
+    )
+    pulumi.export(
+        "mcp_consent_key_secret_name", secret_resources.mcp_consent_key_sm.name
+    )
+    pulumi.export(
+        "mcp_google_client_id_secret_name",
+        secret_resources.mcp_google_client_id_secret.name,
+    )
+    pulumi.export(
+        "mcp_google_client_secret_secret_name",
+        secret_resources.mcp_google_client_secret_secret.name,
+    )
+    for username, secret in secret_resources.test_cleanup_secrets.items():
+        pulumi.export(f"test_cleanup_{username}_password_secret", secret.name)
 
     # IAM
     for sa_name, sa in iam.service_accounts.items():
@@ -126,6 +149,7 @@ def pulumi_program():
     pulumi.export("oauth2_proxy_url", cr.oauth2_proxy.uri)
     pulumi.export("migration_job_name", cr.migration_job.name)
     pulumi.export("seed_admin_job_name", cr.seed_admin_job.name)
+    pulumi.export("mcp_host", MCP_HOST)
 
     # Storage
     pulumi.export("image_bucket_name", storage.bucket.name)
@@ -152,6 +176,32 @@ def get_stack() -> auto.Stack:
     return stack
 
 
+def webservice_urn(stack_name: str) -> str:
+    """URN of the webservice Cloud Run service in the given stack."""
+    return (
+        f"urn:pulumi:{stack_name}::{PROJECT_NAME}"
+        "::gcp:cloudrunv2/service:Service::webservice"
+    )
+
+
+def _refresh_then_up(stack: auto.Stack, **up_kwargs) -> None:
+    # Refresh first to clear any pending operations from interrupted deploys
+    print("Running refresh to reconcile state...")
+    try:
+        stack.refresh(on_output=print)
+        print("Refresh complete. Starting update...\n")
+    except auto.errors.CommandError as e:
+        print(f"\nRefresh failed (non-fatal): {e}")
+        print("Continuing with update...\n")
+    result = stack.up(on_output=print, **up_kwargs)
+    if result.summary:
+        print(
+            f"\nUpdate summary: {json.dumps(result.summary.resource_changes, indent=2)}"
+        )
+    else:
+        print("\nUpdate completed (no summary available).")
+
+
 def main():
     args = sys.argv[1:]
     command = args[0] if args else "preview"
@@ -163,21 +213,14 @@ def main():
         print(f"\nPreview summary: {json.dumps(result.change_summary, indent=2)}")
 
     elif command == "up":
-        # Refresh first to clear any pending operations from interrupted deploys
-        print("Running refresh to reconcile state...")
-        try:
-            stack.refresh(on_output=print)
-            print("Refresh complete. Starting update...\n")
-        except auto.errors.CommandError as e:
-            print(f"\nRefresh failed (non-fatal): {e}")
-            print("Continuing with update...\n")
-        result = stack.up(on_output=print)
-        if result.summary:
-            print(
-                f"\nUpdate summary: {json.dumps(result.summary.resource_changes, indent=2)}"
-            )
-        else:
-            print("\nUpdate completed (no summary available).")
+        _refresh_then_up(stack)
+
+    elif command == "up-infra":
+        # Phase 1 of the deploy: everything except the webservice, whose
+        # template must wait until migrations and role checks have passed.
+        _refresh_then_up(
+            stack, exclude=[webservice_urn(stack.name)], exclude_dependents=True
+        )
 
     elif command == "destroy":
         stack.destroy(on_output=print)
@@ -194,7 +237,7 @@ def main():
 
     else:
         print(f"Unknown command: {command}")
-        print("Usage: python deploy.py [preview|up|destroy|refresh|outputs]")
+        print("Usage: python deploy.py [preview|up|up-infra|destroy|refresh|outputs]")
         sys.exit(1)
 
 

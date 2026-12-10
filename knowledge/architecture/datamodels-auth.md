@@ -33,7 +33,7 @@ Persistence for webservice authentication: password-based users issuing JWTs, an
 - Output: `ApiUser` / `ApiKey` ORM rows; JWT access token.
 
 ## Gotchas
-- Both tables live in the dedicated `auth` schema (migration `0032`, #580). `biocirv_readonly` has no `USAGE` and no default privileges there, so new auth tables are unreadable by that role by design. Put new auth models under `models/auth/` with `__table_args__ = {"schema": "auth"}`; `scripts/check_readonly_auth_grants.py` (CI, migrations workflow) checks every table registered there plus the schema itself. Index names gain the schema prefix (`ix_auth_...`). SQLite test engines need `execution_options={"schema_translate_map": {"auth": None}}`.
+- Both tables live in the dedicated `auth` schema (migration `0032`, #580). `biocirv_readonly` has no `USAGE` and no default privileges there, so new auth tables are unreadable by that role by design. Put new auth models under `models/auth/` with `__table_args__ = {"schema": "auth"}`; `scripts/check_readonly_auth_grants.py` (CI, migrations workflow) checks every table registered there plus the schema itself, for both `biocirv_readonly` and `biocirv_mcp_ro` (`READONLY_ROLES`, migration `0039`, #602). Index names gain the schema prefix (`ix_auth_...`). SQLite test engines need `execution_options={"schema_translate_map": {"auth": None}}`.
 - The raw key must never be persisted (docstring, `api_key.py:13-16`). Keep it that way in any new endpoint.
 - Fixed window allows roughly 2N requests in a short burst at a window boundary (documented in `api_key.py:19-23`).
 - `updated_at` `onupdate` is SQLAlchemy-side; raw SQL updates will not bump it (inferred).

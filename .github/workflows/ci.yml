@@ -74,6 +74,10 @@ jobs:
         run: |
           pixi run pytest src/ca_biositing/webservice -m "not integration" --cov=ca_biositing.webservice --cov-report=xml --cov-append --cov-report=term-missing
 
+      - name: Test root scripts and deployment
+        run: |
+          pixi run pytest tests/audit tests/test_dev_mcp_roles.py tests/test_create_admin.py tests/test_db_reset.py
+
       - name: Upload coverage report
         uses: codecov/codecov-action@v7.1.1
         with:

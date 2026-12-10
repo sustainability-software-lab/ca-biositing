@@ -30,7 +30,13 @@ GASIFICATION_BUCKET_NAME = f"biocirv-{STACK_NAME}-gasification-data"
 DASHBOARDS_BUCKET_NAME = f"biocirv-{STACK_NAME}-dashboards"
 
 # Read-only users
-READONLY_USERS = ["biocirv_readonly"]
+READONLY_USERS = ["biocirv_readonly", "biocirv_mcp_ro"]
+MCP_RO_USER = "biocirv_mcp_ro"
+# A non-empty list stops Cloud SQL from auto-granting cloudsqlsuperuser to new users.
+RESTRICTED_DB_USER_ROLES = ["pg_read_all_settings"]
+
+# Test-cleanup login (staging only; production gets a NOLOGIN role via migration)
+TEST_CLEANUP_USERS = ["biocirv_test_cleanup"] if STACK_NAME == "staging" else []
 
 # Cloud Run service/job names
 CR_WEBSERVICE_NAME = f"biocirv-{STACK_NAME}-webservice"
@@ -54,6 +60,10 @@ SECRET_OAUTH2_CLIENT_ID = f"biocirv-{STACK_NAME}-oauth2-client-id"
 SECRET_OAUTH2_CLIENT_SECRET = f"biocirv-{STACK_NAME}-oauth2-client-secret"
 SECRET_OAUTH2_COOKIE_SECRET = f"biocirv-{STACK_NAME}-oauth2-cookie-secret"
 SECRET_GOOGLE_MAPS_API_KEY = f"biocirv-{STACK_NAME}-google-maps-api-key"
+SECRET_PORTAL_JWT_KEY = f"biocirv-{STACK_NAME}-portal-jwt-secret-key"
+SECRET_MCP_CONSENT_KEY = f"biocirv-{STACK_NAME}-mcp-consent-signing-key"
+SECRET_MCP_GOOGLE_CLIENT_ID = f"biocirv-{STACK_NAME}-mcp-google-client-id"
+SECRET_MCP_GOOGLE_CLIENT_SECRET = f"biocirv-{STACK_NAME}-mcp-google-client-secret"
 
 # Service account IDs (GCP limit: 30 chars)
 # "production" is abbreviated to "prod" to stay within the limit.
@@ -74,6 +84,18 @@ WIF_PROVIDER_ID = f"github-oidc-{STACK_NAME}"
 
 # CORS origins for webservice (JSON array string for Cloud Run env var)
 CORS_ORIGINS = os.environ.get("CORS_ORIGINS", "")
+
+# MCP: canonical host, mapped to the webservice manually (gcloud), not by Pulumi
+MCP_HOST: str = {
+    "production": "mcp.calbioscape.org",
+    "staging": "mcp-staging.calbioscape.org",
+}[STACK_NAME]
+# Seed-admin email; required at `pulumi up` time (deploy.pulumi_program() raises if empty)
+ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "").strip()
+# MCP Google OAuth secrets are created without versions; mount them only once populated
+MCP_GOOGLE_OAUTH_CONFIGURED = (
+    os.environ.get("MCP_GOOGLE_OAUTH_CONFIGURED", "").lower() == "true"
+)
 
 # Container images — override with env vars to use digest/commit-based tags
 # instead of :latest (which Pulumi cannot detect changes for).

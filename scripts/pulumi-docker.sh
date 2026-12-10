@@ -24,6 +24,8 @@ exec docker run --rm \
     -v "${GCLOUD_CONFIG}:/home/pulumi/.config/gcloud:ro" \
     -e PULUMI_CONFIG_PASSPHRASE= \
     -e "DEPLOY_ENV=${DEPLOY_ENV}" \
+    -e ADMIN_EMAIL \
+    -e MCP_GOOGLE_OAUTH_CONFIGURED \
     -e GOOGLE_APPLICATION_CREDENTIALS=/home/pulumi/.config/gcloud/application_default_credentials.json \
     "${IMAGE}" \
     python deploy.py "${COMMAND}"
