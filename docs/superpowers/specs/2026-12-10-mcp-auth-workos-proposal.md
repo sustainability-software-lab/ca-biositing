@@ -41,20 +41,40 @@ used.
 
 ## 2. How Option B works
 
-```
-MCP client ──401──► /mcp  (WWW-Authenticate: resource_metadata=…/.well-known/oauth-protected-resource/mcp)
-MCP client ──GET──► /.well-known/oauth-protected-resource/mcp
-                    { resource: mcp_resource_url, authorization_servers: [AUTHKIT_DOMAIN] }
-MCP client ──CIMD or DCR, /oauth2/authorize (PKCE, resource)──► AuthKit
-AuthKit    ──302──► https://<mcp host>/mcp/login?external_auth_id=…           (our Login URI)
-us         ──302──► Google OIDC (MCP Google client, PKCE, state, nonce)
-Google     ──302──► /mcp/login/google/callback
-us: verify ID token → resolve ApiUser by sub / verified email (spec §5 Identity binding, unchanged)
-us         ──POST api.workos.com/authkit/oauth2/complete
-              { external_auth_id, user: { id: "<api_user_id>", email } } ──► { redirect_uri }
-us         ──302──► redirect_uri → AuthKit consent screen → client redirect with code
-MCP client ──/oauth2/token──► AuthKit  →  access token (JWT, sub = "<api_user_id>", aud = mcp_resource_url)
-MCP client ──Bearer JWT──► /mcp  → verifier checks it against AuthKit's JWKS, loads ApiUser by id, checks disabled
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as MCP client
+    participant B as User's browser
+    participant W as Webservice (/mcp)
+    participant A as WorkOS AuthKit
+    participant G as Google OIDC
+
+    C->>W: POST /mcp (no token)
+    W-->>C: 401, WWW-Authenticate resource_metadata
+    C->>W: GET /.well-known/oauth-protected-resource/mcp
+    W-->>C: resource = mcp_resource_url, authorization_servers = [AUTHKIT_DOMAIN]
+    C->>A: CIMD or DCR client registration
+    C->>B: open /oauth2/authorize (PKCE S256, resource)
+    B->>A: GET /oauth2/authorize
+    A-->>B: 302 to our Login URI /mcp/login?external_auth_id=...
+    B->>W: GET /mcp/login
+    W-->>B: 302 to Google (MCP Google client, PKCE, state, nonce)
+    B->>G: sign in
+    G-->>B: 302 to /mcp/login/google/callback
+    B->>W: GET /mcp/login/google/callback
+    Note over W: Verify ID token, resolve ApiUser by sub or verified email<br/>(spec §5 Identity binding, unchanged)
+    W->>A: POST api.workos.com/authkit/oauth2/complete<br/>external_auth_id, user.id = api_user_id, email
+    A-->>W: redirect_uri
+    W-->>B: 302 to redirect_uri
+    B->>A: AuthKit consent screen, user approves
+    A-->>B: 302 to client redirect_uri with code
+    B->>C: code
+    C->>A: POST /oauth2/token (code, PKCE verifier)
+    A-->>C: access token (JWT, sub = api_user_id, aud = mcp_resource_url)
+    C->>W: POST /mcp, Bearer JWT
+    Note over W: Verify against AuthKit JWKS, load ApiUser by id, reject if disabled
+    W-->>C: MCP response
 ```
 
 `ApiKey` and API JWT access to `/mcp` are unchanged from the spec.
