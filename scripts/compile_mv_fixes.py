@@ -283,8 +283,9 @@ def generate_migration_content(
         raise ValueError(f"No views matched schema filter: {schema_filter}")
 
     # Expand selected_views with any cross-schema dependent views that would be
-    # dropped by `DROP MATERIALIZED VIEW ... CASCADE`, appending them after their
-    # upstream dependencies so they are dropped first and recreated last.
+    # dropped by `DROP MATERIALIZED VIEW ... CASCADE`, then topologically sort
+    # so upstream dependencies are always created before (and dropped after)
+    # their dependents regardless of declaration order in VIEWS.
     selected_keys = {(v["schema"], v["name"]) for v in selected_views}
     added = True
     while added:
@@ -298,6 +299,26 @@ def generate_migration_content(
                 selected_views.append(v)
                 selected_keys.add(key)
                 added = True
+
+    ordered_views: List[Dict[str, Any]] = []
+    placed: set[tuple[str, str]] = set()
+    remaining = list(selected_views)
+    while remaining:
+        progressed = False
+        next_remaining = []
+        for v in remaining:
+            deps_in_scope = [d for d in v.get("depends_on", []) if d in selected_keys]
+            if all(d in placed for d in deps_in_scope):
+                ordered_views.append(v)
+                placed.add((v["schema"], v["name"]))
+                progressed = True
+            else:
+                next_remaining.append(v)
+        if not progressed:
+            cycle_keys = [(v["schema"], v["name"]) for v in next_remaining]
+            raise ValueError(f"Circular view dependency detected: {cycle_keys}")
+        remaining = next_remaining
+    selected_views = ordered_views
 
     target_schemas = list(dict.fromkeys(v["schema"] for v in selected_views))
 

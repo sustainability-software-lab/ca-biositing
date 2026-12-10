@@ -306,16 +306,25 @@ def test_data_portal_views_exclude_ultimate_records():
         assert "ultimate_record" not in sql
 
 
-def test_compile_mv_fixes_recreates_cross_schema_dependents():
-    """Guard against --schema data_portal CASCADE-dropping biocirv_public.mv_landiq_biomass_hex."""
+def _load_compile_mv_fixes(monkeypatch):
+    """Load scripts/compile_mv_fixes.py without leaking sys.path mutations."""
     import importlib.util
+    import sys
     from pathlib import Path
 
-    script_path = Path(__file__).resolve().parents[4] / "scripts" / "compile_mv_fixes.py"
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    repo_root = Path(__file__).resolve().parents[4]
+    script_path = repo_root / "scripts" / "compile_mv_fixes.py"
     spec = importlib.util.spec_from_file_location("compile_mv_fixes", script_path)
     assert spec is not None and spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    return mod
+
+
+def test_compile_mv_fixes_recreates_cross_schema_dependents(monkeypatch):
+    """Guard against --schema data_portal CASCADE-dropping biocirv_public.mv_landiq_biomass_hex."""
+    mod = _load_compile_mv_fixes(monkeypatch)
 
     content = mod.generate_migration_content(
         revision_id="0099",
@@ -331,4 +340,29 @@ def test_compile_mv_fixes_recreates_cross_schema_dependents():
     assert (
         content.index("DROP MATERIALIZED VIEW IF EXISTS biocirv_public.mv_landiq_biomass_hex CASCADE")
         < content.index("DROP MATERIALIZED VIEW IF EXISTS data_portal.mv_biomass_volume_estimate CASCADE")
+    )
+
+
+def test_compile_mv_fixes_declares_all_view_on_view_dependencies(monkeypatch):
+    """Fail if any view in compile_mv_fixes.VIEWS references another view without declaring depends_on."""
+    import re
+
+    mod = _load_compile_mv_fixes(monkeypatch)
+    all_keys = {(v["schema"], v["name"]) for v in mod.VIEWS}
+
+    missing = []
+    for v in mod.VIEWS:
+        self_key = (v["schema"], v["name"])
+        declared = set(v.get("depends_on", []))
+        sql = mod.compile_view(v["expr"]).lower()
+        for other_schema, other_name in all_keys:
+            if (other_schema, other_name) == self_key:
+                continue
+            pattern = rf"\b{re.escape(other_schema)}\.{re.escape(other_name)}\b"
+            if re.search(pattern, sql) and (other_schema, other_name) not in declared:
+                missing.append((self_key, (other_schema, other_name)))
+
+    assert not missing, (
+        "Views reference other materialized views without declaring depends_on in "
+        f"scripts/compile_mv_fixes.py: {missing}"
     )
