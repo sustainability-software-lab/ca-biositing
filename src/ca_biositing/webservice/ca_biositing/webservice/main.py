@@ -14,6 +14,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 
 from ca_biositing.datamodels.database import get_engine
@@ -78,6 +80,53 @@ async def validation_exception_handler(
     )
 
 
+@app.exception_handler(OperationalError)
+async def db_operational_error_handler(
+    request: Request, exc: OperationalError
+) -> JSONResponse:
+    """Classify PostgreSQL statement/lock timeouts (SQLSTATE 57014 / 55P03) as 504."""
+    sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+    orig_name = type(getattr(exc, "orig", None)).__name__
+    if sqlstate == "57014" or "QueryCanceled" in orig_name:
+        logger.warning("Database query timed out on %s", request.url.path)
+        return JSONResponse(
+            status_code=status.HTTP_504_GATEWAY_TIMEOUT,
+            content={"detail": "Query timed out. Please narrow your filters and retry."},
+            headers={"Retry-After": "5"},
+        )
+    if sqlstate == "55P03":
+        logger.warning("Database lock timeout on %s", request.url.path)
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"detail": "Database is temporarily busy. Please retry."},
+            headers={"Retry-After": "2"},
+        )
+    logger.exception("Database operational error on %s", request.url.path)
+    path = request.url.path
+    if path == "/v1/geospatial" or path.startswith("/v1/geospatial/"):
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": "Internal server error"},
+        )
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Internal server error", "error": str(exc)},
+    )
+
+
+@app.exception_handler(SQLAlchemyTimeoutError)
+async def db_pool_timeout_handler(
+    request: Request, exc: SQLAlchemyTimeoutError
+) -> JSONResponse:
+    """Return 503 with Retry-After when the DB connection pool is exhausted."""
+    logger.warning("Database connection pool exhausted on %s", request.url.path)
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={"detail": "Database connection pool busy. Please retry."},
+        headers={"Retry-After": "2"},
+    )
+
+
 @app.exception_handler(Exception)
 async def general_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """Handle general exceptions.
@@ -89,6 +138,13 @@ async def general_exception_handler(request: Request, exc: Exception) -> JSONRes
     Returns:
         JSONResponse with error message
     """
+    logger.exception("Unhandled exception on %s", request.url.path)
+    path = request.url.path
+    if path == "/v1/geospatial" or path.startswith("/v1/geospatial/"):
+        return JSONResponse(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            content={"detail": "Internal server error"},
+        )
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={
