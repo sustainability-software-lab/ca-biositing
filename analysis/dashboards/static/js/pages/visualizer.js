@@ -912,7 +912,7 @@ function hydrateVisualizerDataset(incomingData) {
     delete PARAM_UNIT_MAP[k];
   });
   ALL_ROWS.forEach((r) => {
-    if (r.raw_unit === undefined) r.raw_unit = r.unit;
+    if (r.raw_unit === undefined) r.raw_unit = r.unit ?? "";
     r.canonical_unit = getCanonicalUnit(r.parameter, r.unit, r.domain);
     if (!r.unit || r.unit === "—" || r.unit === "N/A" || r.unit === "pc") {
       r.unit = r.canonical_unit;

@@ -508,6 +508,7 @@
       const openSliceBtn = doc.getElementById("btn-open-slice-modal");
       const activeResourcesList = [];
       const selectedSliceResources = new Set();
+      let userCustomizedResources = false;
 
       function refreshResourcesFromPayload() {
         const latestPayload = resolveActivePayload();
@@ -577,9 +578,12 @@
         if (pageState && pageState.resource) {
           return [pageState.resource];
         }
+        const applyEl = doc.getElementById("slice-apply-active-filters");
+        const shouldApply = applyEl ? applyEl.checked : true;
         const statusSelEl = doc.getElementById("filter-status");
         const latestBundle = resolveActivePayload();
         if (
+          shouldApply &&
           statusSelEl &&
           statusSelEl.value === "biocirv_public" &&
           latestBundle &&
@@ -653,6 +657,7 @@
             date_type: dateTypeVal,
             from_date: fromDateVal,
             to_date: toDateVal,
+            public_release_only: false,
           };
         }
         const ps = [];
@@ -812,6 +817,7 @@
           .join("");
         listEl.querySelectorAll(".slice-res-cb").forEach((cb) => {
           cb.addEventListener("change", () => {
+            userCustomizedResources = true;
             const rName = cb.getAttribute("data-slice-res");
             if (cb.checked) selectedSliceResources.add(rName);
             else selectedSliceResources.delete(rName);
@@ -830,13 +836,17 @@
           ef.from_date || ef.to_date
             ? `${ef.date_type === "collected" ? "Collected" : ef.date_type === "run" ? "Run/Prep" : "Any Date"}: ${ef.from_date || "*"} → ${ef.to_date || "*"}`
             : "All Dates";
-        const parts = [
+        const parts = [];
+        if (ef.public_release_only) {
+          parts.push("Release: BioCirV Public (Stage 1)");
+        }
+        parts.push(
           `Parameters: ${ef.parameters.length ? ef.parameters.slice(0, 4).join(", ") + (ef.parameters.length > 4 ? ` (+${ef.parameters.length - 4})` : "") : "All"}`,
           `Prepared Samples: ${ef.prepared_samples.length ? ef.prepared_samples.slice(0, 3).join(", ") + (ef.prepared_samples.length > 3 ? ` (+${ef.prepared_samples.length - 3})` : "") : "All"}`,
           `Field Samples: ${ef.field_samples.length ? ef.field_samples.slice(0, 3).join(", ") + (ef.field_samples.length > 3 ? ` (+${ef.field_samples.length - 3})` : "") : "All"}`,
           `Methods: ${ef.methods.length ? ef.methods.slice(0, 3).join(", ") + (ef.methods.length > 3 ? ` (+${ef.methods.length - 3})` : "") : "All"}`,
           `Dates: ${dateSummary}`,
-        ];
+        );
         sumEl.textContent = parts.join(" · ");
       }
 
@@ -901,6 +911,7 @@
           );
         }
         if (explicitResources.length > 0) {
+          userCustomizedResources = true;
           const knownByLower = {};
           activeResourcesList.forEach((r) => {
             knownByLower[
@@ -921,6 +932,7 @@
             selectedSliceResources.add(matched);
           });
         } else {
+          userCustomizedResources = false;
           getPageDefaultResources().forEach((r) =>
             selectedSliceResources.add(r),
           );
@@ -1013,6 +1025,7 @@
       const btnResActive = doc.getElementById("btn-slice-res-active");
       if (btnResActive) {
         btnResActive.addEventListener("click", () => {
+          userCustomizedResources = false;
           selectedSliceResources.clear();
           getPageDefaultResources().forEach((r) =>
             selectedSliceResources.add(r),
@@ -1025,6 +1038,7 @@
       const btnResAll = doc.getElementById("btn-slice-res-all");
       if (btnResAll) {
         btnResAll.addEventListener("click", () => {
+          userCustomizedResources = true;
           refreshResourcesFromPayload();
           selectedSliceResources.clear();
           activeResourcesList.forEach((r) => selectedSliceResources.add(r));
@@ -1036,6 +1050,7 @@
       const btnResClear = doc.getElementById("btn-slice-res-clear");
       if (btnResClear) {
         btnResClear.addEventListener("click", () => {
+          userCustomizedResources = true;
           selectedSliceResources.clear();
           syncHiddenResourceSelect();
           renderSliceModalResourceCheckboxes();
@@ -1053,6 +1068,7 @@
       const hiddenResSel = doc.getElementById("slice-modal-resource");
       if (hiddenResSel) {
         hiddenResSel.addEventListener("change", () => {
+          userCustomizedResources = true;
           selectedSliceResources.clear();
           normalizeFilterTokenArray(hiddenResSel.value).forEach((r) =>
             selectedSliceResources.add(r),
@@ -1067,7 +1083,6 @@
         "slice-qc-fail",
         "slice-qc-unscored",
         "slice-exclude-high-rsd",
-        "slice-apply-active-filters",
         "slice-page-char",
         "slice-page-explorer",
         "slice-page-qc",
@@ -1075,6 +1090,23 @@
         const el = doc.getElementById(id);
         if (el) el.addEventListener("change", updateSlicePreviewCount);
       });
+
+      const applyActiveFiltersEl = doc.getElementById(
+        "slice-apply-active-filters",
+      );
+      if (applyActiveFiltersEl) {
+        applyActiveFiltersEl.addEventListener("change", () => {
+          if (!userCustomizedResources) {
+            selectedSliceResources.clear();
+            getPageDefaultResources().forEach((r) =>
+              selectedSliceResources.add(r),
+            );
+            syncHiddenResourceSelect();
+            renderSliceModalResourceCheckboxes();
+          }
+          updateSlicePreviewCount();
+        });
+      }
 
       ["btn-close-slice-modal", "btn-cancel-slice-modal"].forEach((id) => {
         const el = doc.getElementById(id);

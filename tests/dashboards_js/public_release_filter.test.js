@@ -462,6 +462,227 @@ describe("BioCirV public_release_filter (Stage 1 biocirv_public parity)", () => 
       pubOnlySliced.rows.map((r) => r[0]),
       ["AH-1"],
     );
+
+    // Also verify buildClientSideSlicedBundle rejects ICP rows with empty raw_unit / unit
+    const icpSliceBundle = {
+      ...baseBundle,
+      str_cols: [...baseBundle.str_cols, "raw_unit"],
+      dicts: {
+        ...baseBundle.dicts,
+        analysis_type: ["ICP Elemental Analysis"],
+        parameter: ["K", "Ca", "Mg"],
+        unit: ["ppm", ""],
+        raw_unit: ["ppm", ""],
+      },
+      rows: [
+        [
+          "ICP-VALID",
+          1,
+          0,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          900,
+          "2025-10-10",
+        ],
+        [
+          "ICP-EMPTY-BUNDLE-UNIT",
+          1,
+          0,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          1,
+          0,
+          1,
+          1,
+          800,
+          "2025-10-10",
+        ],
+        [
+          "ICP-CANON-DISPLAY-EMPTY-RAW",
+          1,
+          0,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          2,
+          0,
+          0,
+          1,
+          1,
+          700,
+          "2025-10-10",
+        ],
+      ],
+    };
+    const icpPubSliced = sliceBundler.buildClientSideSlicedBundle(
+      icpSliceBundle,
+      [],
+      ["pass"],
+      true,
+      { public_release_only: true },
+    );
+    assert.deepEqual(
+      icpPubSliced.rows.map((r) => r[0]),
+      ["ICP-VALID"],
+    );
+  });
+
+  it("aligns slice_export_modal default resources and public_release_only with #slice-apply-active-filters", () => {
+    const sliceExportModal = require("../../analysis/dashboards/static/js/components/slice_export_modal.js");
+    const els = {};
+    function makeEl(id, extra = {}) {
+      const listeners = {};
+      const classSet = new Set();
+      const el = Object.assign(
+        {
+          id,
+          value: "",
+          checked: false,
+          textContent: "",
+          innerHTML: "",
+          style: {},
+          classList: {
+            add: (...c) => c.forEach((x) => classSet.add(x)),
+            remove: (...c) => c.forEach((x) => classSet.delete(x)),
+            contains: (c) => classSet.has(c),
+          },
+          addEventListener(evt, fn) {
+            if (!listeners[evt]) listeners[evt] = [];
+            listeners[evt].push(fn);
+          },
+          dispatch(evt) {
+            (listeners[evt] || []).forEach((fn) => fn({ target: el }));
+          },
+          querySelectorAll() {
+            return [];
+          },
+        },
+        extra,
+      );
+      els[id] = el;
+      return el;
+    }
+
+    makeEl("modal-export-slice");
+    makeEl("btn-open-slice-modal");
+    makeEl("filter-status", { value: "biocirv_public" });
+    const applyCb = makeEl("slice-apply-active-filters", { checked: true });
+    const resHidden = makeEl("slice-modal-resource");
+    makeEl("slice-modal-resources-list");
+    makeEl("slice-selected-res-badge");
+    const summaryEl = makeEl("slice-active-filters-summary");
+    const previewEl = makeEl("slice-preview-count");
+    makeEl("slice-qc-pass", { checked: true });
+    makeEl("slice-qc-fail", { checked: false });
+    makeEl("slice-qc-unscored", { checked: false });
+    makeEl("slice-page-char", { checked: true });
+    makeEl("slice-page-explorer", { checked: true });
+    makeEl("slice-page-qc", { checked: false });
+
+    const payload = {
+      generated_utc: "2026-12-11T00:00:00Z",
+      excluded_resources: [],
+      excluded_providers: [],
+      public_release: Object.assign({}, STAGE1_TEST_CONFIG),
+      str_cols: [
+        "resource_name",
+        "analysis_type",
+        "prepared_sample",
+        "field_sample",
+        "provider",
+        "prep_method",
+        "experiment",
+        "analyst",
+        "qc_status",
+        "parameter",
+        "unit",
+        "note",
+      ],
+      dicts: {
+        resource_name: ["rice straw", "almond hulls"],
+        analysis_type: ["Proximate Analysis"],
+        prepared_sample: ["RS-PS-1", "AH-PS-1"],
+        field_sample: ["RS-FS-1", "AH-FS-1"],
+        provider: ["capstan"],
+        prep_method: ["milled"],
+        experiment: ["EXP-1"],
+        analyst: ["a@lbl.gov"],
+        qc_status: ["pass"],
+        parameter: ["moisture", "ash", "volatile solids"],
+        unit: ["%"],
+        note: [""],
+      },
+      rows: [
+        ["RS-1", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 10.0, "2025-10-10"],
+        ["AH-1", 1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 10.0, "2025-10-10"],
+        ["AH-2", 1, 0, 1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 10.0, "2025-10-10"],
+        ["AH-3", 1, 0, 1, 1, 0, 0, 0, 0, 0, 2, 0, 0, 1, 80.0, "2025-10-10"],
+      ],
+      resources: [
+        { id: 1, name: "rice straw" },
+        { id: 2, name: "almond hulls" },
+      ],
+      field_samples: [],
+      prepared_samples: [],
+    };
+
+    const prevDoc = globalThis.document;
+    const prevWin = globalThis.window;
+    const prevRawData = globalThis.RAW_DATA;
+    try {
+      globalThis.document = {
+        getElementById: (id) => els[id] || null,
+      };
+      globalThis.window = globalThis;
+      globalThis.RAW_DATA = payload;
+
+      sliceExportModal.initSliceAndBugModals("Page 3 — Explorer", {
+        payload,
+      });
+      sliceExportModal.openSliceExportModal();
+
+      assert.equal(resHidden.value, "almond hulls");
+      assert.match(summaryEl.textContent, /Release: BioCirV Public/);
+      assert.match(previewEl.textContent, /3 observation\(s\)/);
+
+      // Unchecking "Apply my current active page filters" aligns both default resources and public_release_only
+      applyCb.checked = false;
+      applyCb.dispatch("change");
+      assert.equal(resHidden.value, "almond hulls,rice straw");
+      assert.ok(!summaryEl.textContent.includes("Release: BioCirV Public"));
+      assert.match(previewEl.textContent, /4 observation\(s\)/);
+
+      // Re-checking restores Stage 1 resource narrowing and public_release_only
+      applyCb.checked = true;
+      applyCb.dispatch("change");
+      assert.equal(resHidden.value, "almond hulls");
+      assert.match(summaryEl.textContent, /Release: BioCirV Public/);
+      assert.match(previewEl.textContent, /3 observation\(s\)/);
+    } finally {
+      globalThis.document = prevDoc;
+      globalThis.window = prevWin;
+      globalThis.RAW_DATA = prevRawData;
+    }
   });
 
   it("refreshes biocirv_public annotations before applyFilters in live_qc_overlay and honors raw_unit", () => {
@@ -523,6 +744,20 @@ describe("BioCirV public_release_filter (Stage 1 biocirv_public parity)", () => 
         qc_status: "pass",
         qc_pass: "pass",
       },
+      {
+        record_id: "ICP-UNDEF-RAW-UNIT",
+        domain: "icp",
+        resource_name: "almond hulls",
+        prepared_sample: "PS-1",
+        experiment: "E-ICP2",
+        provider: "capstan",
+        parameter: "Ca",
+        unit: "ppm",
+        raw_unit: undefined ?? "",
+        value: 900,
+        qc_status: "pass",
+        qc_pass: "pass",
+      },
     ];
     publicRelease.annotatePublicReleaseRows(rows, STAGE1_TEST_CONFIG);
     assert.deepEqual(
@@ -531,6 +766,7 @@ describe("BioCirV public_release_filter (Stage 1 biocirv_public parity)", () => 
     );
 
     let renderedPublicIds = null;
+    let refreshCallCount = 0;
     const prevAllRows = globalThis.ALL_ROWS;
     const prevApplyFilters = globalThis.applyFilters;
     const prevRefresh = globalThis.refreshPublicReleaseAnnotations;
@@ -539,12 +775,17 @@ describe("BioCirV public_release_filter (Stage 1 biocirv_public parity)", () => 
       globalThis.window = globalThis;
       globalThis.ALL_ROWS = rows;
       globalThis.refreshPublicReleaseAnnotations = () => {
+        refreshCallCount += 1;
         publicRelease.annotatePublicReleaseRows(rows, STAGE1_TEST_CONFIG);
       };
+      let shouldThrowInApplyFilters = true;
       globalThis.applyFilters = () => {
         renderedPublicIds = rows
           .filter((r) => r.in_biocirv_public)
           .map((r) => r.record_id);
+        if (shouldThrowInApplyFilters) {
+          throw new Error("simulated render error");
+        }
       };
       overlay.applyLiveQcDecisionsOverlay([
         {
@@ -555,6 +796,21 @@ describe("BioCirV public_release_filter (Stage 1 biocirv_public parity)", () => 
         },
       ]);
       assert.deepEqual(renderedPublicIds, []);
+      assert.equal(refreshCallCount, 1);
+      assert.equal("_biocirvRefreshedPubRelInOverlay" in globalThis, false);
+
+      // Even after applyFilters threw on pass 1, pass 2 still refreshes annotations cleanly
+      shouldThrowInApplyFilters = false;
+      overlay.applyLiveQcDecisionsOverlay([
+        {
+          record_id: "P1",
+          decision_status: "approve_pass",
+          new_qc_pass: "pass",
+          updated_at: "2026-12-11T00:01:00Z",
+        },
+      ]);
+      assert.deepEqual(renderedPublicIds, ["P1", "P2", "P3"]);
+      assert.equal(refreshCallCount, 2);
     } finally {
       globalThis.ALL_ROWS = prevAllRows;
       globalThis.applyFilters = prevApplyFilters;

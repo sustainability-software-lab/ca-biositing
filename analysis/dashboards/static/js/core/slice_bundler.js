@@ -407,42 +407,56 @@
         const atIdxPr = strCols.indexOf("analysis_type") + 1;
         const provIdxPr = strCols.indexOf("provider") + 1;
         const expIdxPr = strCols.indexOf("experiment") + 1;
+        const rawUnitColIdx = strCols.indexOf("raw_unit") + 1;
         const valIdxPr = strCols.length + 2;
-        const decodedForPubRel = (baseBundle.rows || []).map((r) => ({
-          resource_name:
-            resColIdx > 0
-              ? String((origDicts.resource_name || [])[r[resColIdx]] || "")
-              : "",
-          analysis_type:
-            atIdxPr > 0
-              ? String((origDicts.analysis_type || [])[r[atIdxPr]] || "")
-              : "",
-          prepared_sample:
-            psColIdx > 0
-              ? String((origDicts.prepared_sample || [])[r[psColIdx]] || "")
-              : "",
-          provider:
-            provIdxPr > 0
-              ? String((origDicts.provider || [])[r[provIdxPr]] || "")
-              : "",
-          experiment:
-            expIdxPr > 0
-              ? String((origDicts.experiment || [])[r[expIdxPr]] || "")
-              : "",
-          qc_status:
-            qcColIdx > 0
-              ? String((origDicts.qc_status || [])[r[qcColIdx]] || "")
-              : "",
-          parameter:
-            paramColIdx > 0
-              ? String((origDicts.parameter || [])[r[paramColIdx]] || "")
-              : "",
-          unit:
+        // Note: In compact dashboard bundles, `origDicts.unit` stores the raw SQL
+        // `COALESCE(u.name, '')` string before Page 3 (`visualizer.js`) canonicalizes
+        // empty/missing display units on hydrated `ALL_ROWS`. Prefer an explicit
+        // `raw_unit` column when present, otherwise use `origDicts.unit` directly as
+        // both `unit` and `raw_unit` so Stage 1 ICP `unit === "ppm"` checks match Page 3.
+        const decodedForPubRel = (baseBundle.rows || []).map((r) => {
+          const bundleU =
             unitColIdx > 0
-              ? String((origDicts.unit || [])[r[unitColIdx]] || "")
-              : "",
-          value: r.length > valIdxPr ? r[valIdxPr] : null,
-        }));
+              ? String((origDicts.unit || [])[r[unitColIdx]] ?? "")
+              : "";
+          const rawU =
+            rawUnitColIdx > 0
+              ? String((origDicts.raw_unit || [])[r[rawUnitColIdx]] ?? "")
+              : bundleU;
+          return {
+            resource_name:
+              resColIdx > 0
+                ? String((origDicts.resource_name || [])[r[resColIdx]] || "")
+                : "",
+            analysis_type:
+              atIdxPr > 0
+                ? String((origDicts.analysis_type || [])[r[atIdxPr]] || "")
+                : "",
+            prepared_sample:
+              psColIdx > 0
+                ? String((origDicts.prepared_sample || [])[r[psColIdx]] || "")
+                : "",
+            provider:
+              provIdxPr > 0
+                ? String((origDicts.provider || [])[r[provIdxPr]] || "")
+                : "",
+            experiment:
+              expIdxPr > 0
+                ? String((origDicts.experiment || [])[r[expIdxPr]] || "")
+                : "",
+            qc_status:
+              qcColIdx > 0
+                ? String((origDicts.qc_status || [])[r[qcColIdx]] || "")
+                : "",
+            parameter:
+              paramColIdx > 0
+                ? String((origDicts.parameter || [])[r[paramColIdx]] || "")
+                : "",
+            unit: bundleU,
+            raw_unit: rawU,
+            value: r.length > valIdxPr ? r[valIdxPr] : null,
+          };
+        });
         const pubEval = evalPubRel(
           decodedForPubRel,
           baseBundle.public_release || null,
