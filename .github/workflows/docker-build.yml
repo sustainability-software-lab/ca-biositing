@@ -8,6 +8,7 @@ on:
     paths:
       - "deployment/**"
       - "resources/docker/**"
+      - "resources/prefect/**"
       - "src/**"
       - "pixi.toml"
       - "pixi.lock"
@@ -19,11 +20,13 @@ on:
     paths:
       - "deployment/**"
       - "resources/docker/**"
+      - "resources/prefect/**"
       - "src/**"
       - "pixi.toml"
       - "pixi.lock"
       - ".github/workflows/docker-build.yml"
       - "alembic/**"
+  workflow_dispatch:
 
 permissions:
   contents: read
