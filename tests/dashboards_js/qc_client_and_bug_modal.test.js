@@ -21,6 +21,7 @@ const CORE_JS_ORDER = [
   "core/domain_defs.js",
   "core/date_and_filters.js",
   "core/replicate_keys.js",
+  "core/public_release_filter.js",
   "core/qc_client.js",
   "core/slice_bundler.js",
   "components/live_qc_overlay.js",

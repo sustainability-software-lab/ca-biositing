@@ -200,6 +200,7 @@
         });
       }
 
+      let refreshedPublicAnnotations = false;
       const allRowsRef =
         typeof ALL_ROWS !== "undefined" && Array.isArray(ALL_ROWS)
           ? ALL_ROWS
@@ -237,6 +238,16 @@
             explorerChanged += 1;
           }
         });
+        if (
+          explorerChanged > 0 &&
+          window &&
+          typeof window.refreshPublicReleaseAnnotations === "function"
+        ) {
+          try {
+            window.refreshPublicReleaseAnnotations();
+            refreshedPublicAnnotations = true;
+          } catch (_e) {}
+        }
         const applyFiltersFn =
           typeof applyFilters === "function"
             ? applyFilters
@@ -448,6 +459,16 @@
         } else {
           badgeEl.classList.add("hidden");
         }
+      }
+
+      if (
+        !refreshedPublicAnnotations &&
+        window &&
+        typeof window.refreshPublicReleaseAnnotations === "function"
+      ) {
+        try {
+          window.refreshPublicReleaseAnnotations();
+        } catch (_e) {}
       }
 
       const renderFn =

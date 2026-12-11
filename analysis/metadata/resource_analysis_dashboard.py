@@ -29,7 +29,11 @@ from analysis.dashboards import (  # noqa: E402
     get_shared_core_js,
     render_shared_modals_html,
 )
-from analysis.dashboards.constants import GITHUB_ISSUES_NEW_URL  # noqa: E402
+from analysis.dashboards.constants import (  # noqa: E402
+    GITHUB_ISSUES_NEW_URL,
+    get_public_release_config,
+    scope_public_release_config_for_slice,
+)
 
 try:
     from analysis.metadata.resource_insights_engine import DEFAULT_SIDECAR_PATH, build_resource_insights
@@ -336,15 +340,25 @@ def prepare_dashboard_payload(
         ps["provider"] = ps["provider_code"] = p_code
 
     if surviving_res_set is not None or collaborator_slice_mode or has_any_slice_filter:
-        surviving_prov_set = {str(p).strip().lower() for p in dicts.get("provider", []) if str(p).strip()}
-        payload["excluded_providers"] = [
-            ep for ep in payload.get("excluded_providers", []) if str(ep).strip().lower() in surviving_prov_set
-        ]
+        prov_keep = {str(p).strip().lower() for p in dicts.get("provider", []) if str(p).strip()}
+        payload["excluded_providers"] = [ep for ep in payload.get("excluded_providers", []) if str(ep).strip().lower() in prov_keep]
+
+    base_public_release = payload.get("public_release") or get_public_release_config()
+    if surviving_res_set is not None or collaborator_slice_mode:
+        effective_public_release = scope_public_release_config_for_slice(
+            base_public_release,
+            surviving_res_set,
+            surviving_providers=dicts.get("provider", []),
+            surviving_experiments=dicts.get("experiment", []),
+        )
+    else:
+        effective_public_release = base_public_release
 
     return {
         "generated_utc": payload.get("generated_utc", ""),
         "excluded_resources": payload.get("excluded_resources", []),
         "excluded_providers": payload.get("excluded_providers", []),
+        "public_release": effective_public_release,
         "exclude_analyst_default": exclude_analyst,
         "single_resource": single_resource_val,
         "slice_resources": target_resources,

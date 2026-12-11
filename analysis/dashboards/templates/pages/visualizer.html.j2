@@ -99,9 +99,10 @@
           </div>
           <div>
             <label for="filter-status" class="block text-[11px] text-[var(--muted-foreground)] font-medium mb-1">Status / QC:</label>
-            <select id="filter-status" onchange="applyFilters()" class="w-full bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded px-1.5 py-1 text-xs focus:outline-none">
+            <select id="filter-status" onchange="onFilterStatusChange(this.value)" class="w-full bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded px-1.5 py-1 text-xs focus:outline-none">
               <option value="ALL">All Statuses &amp; QC</option>
               <option value="Portal Compliant">Portal Compliant</option>
+              <option value="biocirv_public">Public Release (biocirv_public)</option>
               <option value="Raw">Raw / Portal Excluded</option>
               <option value="qc_pass" selected>qc_pass: pass</option>
               <option value="qc_fail">qc_pass: fail</option>

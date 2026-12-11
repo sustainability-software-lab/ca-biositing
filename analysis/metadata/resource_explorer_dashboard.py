@@ -39,6 +39,7 @@ if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
 from analysis.dashboards.compiler import DashboardCompiler, PageBuildSpec
+from analysis.dashboards.constants import get_public_release_config
 
 try:
     from ca_biositing.datamodels.data_portal_views.common import (
@@ -309,14 +310,10 @@ def fetch_all_resource_data() -> dict[str, Any]:
 
     return {
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
-        "excluded_resources": sorted(EXCLUDED_RESOURCES),
-        "excluded_providers": sorted(EXCLUDED_PROVIDERS),
-        "str_cols": str_cols,
-        "dicts": dicts,
-        "rows": compact_rows,
-        "resources": resources,
-        "field_samples": field_samples,
-        "prepared_samples": prepared_samples,
+        "excluded_resources": sorted(EXCLUDED_RESOURCES), "excluded_providers": sorted(EXCLUDED_PROVIDERS),
+        "public_release": get_public_release_config(),
+        "str_cols": str_cols, "dicts": dicts, "rows": compact_rows,
+        "resources": resources, "field_samples": field_samples, "prepared_samples": prepared_samples,
     }
 
 
@@ -348,6 +345,7 @@ def prepare_visualizer_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "generated_utc": payload.get("generated_utc", ""),
         "excluded_resources": payload.get("excluded_resources", []),
         "excluded_providers": payload.get("excluded_providers", []),
+        "public_release": payload.get("public_release") or get_public_release_config(),
         "str_cols": payload["str_cols"],
         "dicts": payload["dicts"],
         "rows": payload["rows"],
