@@ -163,8 +163,18 @@ pixi run python analysis/audit/db_environment_drift.py --extract-env production 
 ### Step 3: Run Multi-Environment Drift Comparison & Build Artifacts
 
 ```bash
+# Standalone single-file HTML (default when running db_environment_drift.py directly)
 pixi run python analysis/audit/db_environment_drift.py --compare
+
+# Shared-asset portal mode (emits slim HTML + admin-gated exports/plots/audit/drift_payload.<sha8>.json)
+pixi run python analysis/audit/db_environment_drift.py --compare --mode portal --portal-root exports/plots
 ```
+
+> **Note:** `analysis/dashboards/build_suite.py`
+> (`pixi run build-dashboard-suite`) also automatically compiles Product 5 in
+> `--mode portal` whenever
+> `audit/output/env_fingerprints/{local,staging,production}_fingerprint.json`
+> exist on disk.
 
 You can also combine live extraction and comparison in a single command:
 

@@ -275,6 +275,9 @@ def test_dashboard_routes_auth_redirect_and_rbac_for_products_1_to_5(
         "/v1/qc/auth/dev-login",
         json={"email": "analyst@ucdavis.edu"},
     )
+    root_redirect = client.get("/v1/dashboards?tab=qc", follow_redirects=False)
+    assert root_redirect.status_code == 307
+    assert root_redirect.headers["location"] == "/v1/dashboards/index.html?tab=qc"
     root_resp = client.get("/v1/dashboards")
     assert root_resp.status_code == 200
     for subpath in [

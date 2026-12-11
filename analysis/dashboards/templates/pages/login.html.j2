@@ -1,0 +1,155 @@
+{% extends "base.html.j2" %}
+{% block head_extra %}
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+{% endblock %}
+{% block body_attrs %} data-bs-theme="dark"{% endblock %}
+{% block content %}
+  <header class="login-hero text-center">
+    <h1 class="fw-bold mb-1">BioCirV Analytics &amp; QC Audit Portal Login</h1>
+    <p class="mb-2 text-light opacity-90">
+      Domain-Allowlisted Google Sign-In &amp; Role-Aware Session Access (Products 1–5)
+    </p>
+    <div>
+      <span class="domain-pill">@lbl.gov</span>
+      <span class="domain-pill">@ucdavis.edu</span>
+      <span class="domain-pill">@beamcircular.org</span>
+    </div>
+  </header>
+
+  <main class="container my-4 flex-grow-1" style="max-width: 920px;">
+    <div class="row g-4">
+      <div class="col-md-6">
+        <div class="auth-card p-4 h-100 shadow">
+          <h4 class="fw-bold mb-2">1. Google Identity Sign-In (Staging &amp; Production)</h4>
+          <p class="text-secondary small mb-3">
+            Sign in with your organizational Google account. Accounts in
+            <code>@lbl.gov</code>, <code>@ucdavis.edu</code>, and <code>@beamcircular.org</code>
+            receive <strong>analyst</strong> access to Products 1–4; emails listed in
+            <code>DASHBOARD_ADMIN_EMAILS</code> receive <strong>admin</strong> access (unlocking
+            Stage 2 Google Sheets write-back and Product 5 DB Drift Audit).
+          </p>
+
+          <div class="mb-3 p-3 rounded bg-dark border border-secondary text-center">
+            <div class="small fw-semibold text-info mb-2">Sign in with Google Workspace</div>
+            <div id="google-gsi-button" class="d-flex justify-content-center my-2"></div>
+            <div id="google-gsi-status" class="small text-secondary">
+              Loading Google Sign-In configuration...
+            </div>
+          </div>
+
+          <details class="mb-3">
+            <summary class="small text-secondary" style="cursor: pointer;">
+              Advanced: Paste Google OIDC ID Token Manually (<code>POST /v1/qc/auth/google</code>)
+            </summary>
+            <form id="google-token-form" class="mt-2">
+              <label for="input-google-id-token" class="form-label small fw-semibold">
+                Google ID Token / Credential
+              </label>
+              <input
+                type="password"
+                id="input-google-id-token"
+                class="form-control form-control-sm mb-2"
+                placeholder="Paste Google ID token..."
+              />
+              <button type="submit" class="btn btn-info text-dark fw-bold w-100" id="btn-google-login">
+                🔐 Verify Google ID Token
+              </button>
+            </form>
+          </details>
+
+          <hr class="border-secondary" />
+
+          <h5 class="fw-bold mb-2">Current Portal Session (<code>GET /v1/qc/auth/me</code>)</h5>
+          <div class="p-3 rounded bg-dark border border-secondary small mb-3" id="session-status-box">
+            <div><strong>Status:</strong> <span id="session-auth-state">Checking...</span></div>
+            <div><strong>Email:</strong> <code id="session-user-email">unauthenticated</code></div>
+            <div><strong>Role:</strong> <span class="badge bg-info text-dark" id="session-user-role">none</span></div>
+            <div><strong>Assigned Open QC Items:</strong> <span id="session-assigned-count">0</span></div>
+          </div>
+
+          <div class="d-flex gap-2">
+            <a href="index.html" class="btn btn-outline-light btn-sm flex-grow-1">
+              ← Open 5-Product Gallery
+            </a>
+            <a href="metadata/resource_audit_workbench.html" class="btn btn-primary btn-sm flex-grow-1">
+              Open Product 4 Workbench →
+            </a>
+            <button type="button" class="btn btn-outline-danger btn-sm" id="btn-logout">
+              Sign Out
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-6">
+        <div class="auth-card p-4 h-100 shadow">
+          <h4 class="fw-bold mb-2">2. Localhost Dev Session Switcher</h4>
+          <p class="text-secondary small mb-3">
+            When running locally on <code>localhost</code> / <code>127.0.0.1</code>, switch between
+            <strong>Analyst</strong> and <strong>Admin</strong> personas via
+            <code>POST /v1/qc/auth/dev-login</code> to test role-gated UI controls.
+          </p>
+
+          <div class="d-grid gap-2 mb-3">
+            <button
+              type="button"
+              class="btn btn-outline-info text-start"
+              data-dev-email="analyst@lbl.gov"
+              data-dev-name="BioCIRV QC Analyst"
+              data-dev-role="analyst"
+            >
+              👤 <strong>Sign in as Analyst</strong> (<code>analyst@lbl.gov</code>)
+              <div class="small text-secondary">
+                Access Products 1–4 • Stage 1 DB commits • Stage 2 GSheet &amp; Product 5 locked
+              </div>
+            </button>
+
+            <button
+              type="button"
+              class="btn btn-outline-warning text-start"
+              data-dev-email="admin@lbl.gov"
+              data-dev-name="BioCIRV QC Lead Admin"
+              data-dev-role="admin"
+            >
+              🛡️ <strong>Sign in as Admin</strong> (<code>admin@lbl.gov</code>)
+              <div class="small text-secondary">
+                Full Access Products 1–5 • Stage 2 Google Sheets Write-Back unlocked
+              </div>
+            </button>
+          </div>
+
+          <form id="dev-login-form">
+            <div class="mb-2">
+              <label for="input-dev-email" class="form-label small fw-semibold">Custom Allowlisted Email</label>
+              <input
+                type="email"
+                id="input-dev-email"
+                class="form-control form-control-sm"
+                value="analyst@lbl.gov"
+                required
+              />
+            </div>
+            <div class="mb-3">
+              <label for="input-dev-name" class="form-label small fw-semibold">Display Name</label>
+              <input
+                type="text"
+                id="input-dev-name"
+                class="form-control form-control-sm"
+                value="BioCIRV Analyst"
+              />
+            </div>
+            <button type="submit" class="btn btn-light text-dark fw-bold w-100" id="btn-dev-login-submit">
+              ⚡ Activate Dev Session (<code>POST /v1/qc/auth/dev-login</code>)
+            </button>
+          </form>
+
+          <div id="login-feedback" class="alert alert-info mt-3 py-2 small" style="display: none;"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <footer class="py-3 bg-dark border-top border-secondary text-center text-secondary small">
+    BioCirV Portal Auth • Generated {{ timestamp_str }}
+  </footer>
+{% endblock %}

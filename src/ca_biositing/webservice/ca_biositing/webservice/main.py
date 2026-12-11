@@ -6,6 +6,7 @@ This module provides the main FastAPI application with REST API endpoints.
 from __future__ import annotations
 
 import logging
+import re
 
 from urllib.parse import quote
 
@@ -193,6 +194,8 @@ def health_check() -> JSONResponse:
 # Mount v1 router
 app.include_router(v1_router.router)
 
+_IMMUTABLE_HASHED_ASSET_RE = re.compile(r"\.[0-9a-f]{8}\.(?:js|css|json)$")
+
 
 def _serve_authenticated_dashboard(request: Request, subpath: str) -> Response:
     """Serve BioCirV dashboard assets with isolated portal OIDC auth and 2-role RBAC."""
@@ -222,17 +225,28 @@ def _serve_authenticated_dashboard(request: Request, subpath: str) -> Response:
             )
 
     content, media_type, source = load_dashboard_asset(clean_subpath)
+    headers: dict[str, str] = {"X-Dashboard-Source": source}
+    if _IMMUTABLE_HASHED_ASSET_RE.search(clean_subpath):
+        headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    elif clean_subpath.endswith(".html") or clean_subpath.endswith("manifest.json"):
+        headers["Cache-Control"] = "private, no-cache"
     return Response(
         content=content,
         media_type=media_type,
-        headers={"X-Dashboard-Source": source},
+        headers=headers,
     )
 
 
 @app.get("/v1/dashboards", tags=["dashboards"], include_in_schema=False)
-def get_dashboards_root(request: Request) -> Response:
-    """Serve the BioCirV dashboards gallery landing page (`index.html`)."""
-    return _serve_authenticated_dashboard(request, "index.html")
+def get_dashboards_root(request: Request) -> RedirectResponse:
+    """Redirect `/v1/dashboards` to `/v1/dashboards/index.html` (`307`) so relative `./assets/*` URLs resolve under `/v1/dashboards/`."""
+    target = "/v1/dashboards/index.html"
+    if request.url.query:
+        target = f"{target}?{request.url.query}"
+    return RedirectResponse(
+        url=target,
+        status_code=status.HTTP_307_TEMPORARY_REDIRECT,
+    )
 
 
 @app.get("/v1/dashboards/{subpath:path}", tags=["dashboards"])

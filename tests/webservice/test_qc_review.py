@@ -532,7 +532,7 @@ def test_github_issue_endpoint_fallback_and_api(
     assert isinstance(data["decision_id"], int)
     assert str(data["bug_record_id"]).startswith("BUG-")
     assert data["created_via_api"] is False
-    assert "https://github.com/uw-ssec/ca-biositing/issues/new?" in data["issue_url"]
+    assert "https://github.com/sustainability-software-lab/ca-biositing/issues/new?" in data["issue_url"]
     assert "Ash+outlier+whisker+clipping" in data["issue_url"]
 
     # Verify the bug report was persisted in qc_review_decision
@@ -558,7 +558,7 @@ def test_github_issue_endpoint_fallback_and_api(
             return json.dumps(
                 {
                     "number": 42,
-                    "html_url": "https://github.com/uw-ssec/ca-biositing/issues/42",
+                    "html_url": "https://github.com/sustainability-software-lab/ca-biositing/issues/42",
                 }
             ).encode("utf-8")
 
@@ -586,7 +586,7 @@ def test_github_issue_endpoint_fallback_and_api(
     assert api_data["created_via_api"] is True
     assert api_data["issue_number"] == 42
     assert api_data["bug_record_id"] == "GH-42"
-    assert api_data["issue_url"] == "https://github.com/uw-ssec/ca-biositing/issues/42"
+    assert api_data["issue_url"] == "https://github.com/sustainability-software-lab/ca-biositing/issues/42"
 
     # Verify GET /v1/qc/bug-issues returns both persisted bug reports
     bug_list_resp = client.get("/v1/qc/bug-issues")

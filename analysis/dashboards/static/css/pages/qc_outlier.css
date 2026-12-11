@@ -1,0 +1,13 @@
+/* Page 2: Statistical Replicate Precision, Candidate Outlier Screening & Review Queue styles */
+
+/* prettier-ignore */
+.hidden { display: none !important; }
+
+#qc-sticky-filter-sidebar {
+  scrollbar-width: thin;
+}
+
+.blind-analyst-mode [data-analyst-name] {
+  filter: blur(4px);
+  user-select: none;
+}

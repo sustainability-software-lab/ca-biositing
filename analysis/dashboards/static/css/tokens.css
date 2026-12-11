@@ -1,0 +1,122 @@
+/* Shared dark/light design tokens for the modular BioCirV dashboard suite */
+
+:root,
+[data-theme="dark"],
+html[data-user-theme="dark"],
+body[data-user-theme="dark"] {
+  --bg-primary: #0f172a;
+  --bg-card: #1e293b;
+  --bg-surface: #334155;
+  --text-primary: #f8fafc;
+  --text-muted: #cbd5e1;
+  --border-subtle: #475569;
+  --accent: #38bdf8;
+  --accent-contrast: #0f172a;
+
+  /* Semantic QC status tokens */
+  --qc-pass-bg: #064e3b;
+  --qc-pass-fg: #6ee7b7;
+  --qc-pass-border: #059669;
+  --qc-fail-bg: #4c0519;
+  --qc-fail-fg: #fda4af;
+  --qc-fail-border: #e11d48;
+  --qc-in-review-bg: #0c4a6e;
+  --qc-in-review-fg: #7dd3fc;
+  --qc-in-review-border: #0284c7;
+  --qc-warning-bg: #451a03;
+  --qc-warning-fg: #fde68a;
+  --qc-warning-border: #d97706;
+
+  /* Compatibility aliases matching SHARED_CSS across Pages 1-4 */
+  --background: var(--bg-primary);
+  --card: var(--bg-card);
+  --content: var(--bg-surface);
+  --foreground: var(--text-primary);
+  --muted-foreground: var(--text-muted);
+  --primary: var(--accent);
+  --primary-foreground: var(--accent-contrast);
+  --secondary: var(--bg-surface);
+  --secondary-foreground: var(--text-primary);
+  --accent-foreground: #fde68a;
+  --border: var(--border-subtle);
+  --pass-bg: var(--qc-pass-bg);
+  --pass-fg: var(--qc-pass-fg);
+  --pass-border: var(--qc-pass-border);
+  --fail-bg: var(--qc-fail-bg);
+  --fail-fg: var(--qc-fail-fg);
+  --fail-border: var(--qc-fail-border);
+  --in-review-bg: var(--qc-in-review-bg);
+  --in-review-fg: var(--qc-in-review-fg);
+  --in-review-border: var(--qc-in-review-border);
+  --info-bg: var(--qc-in-review-bg);
+  --info-fg: var(--qc-in-review-fg);
+  --info-border: var(--qc-in-review-border);
+  --warn-bg: var(--qc-warning-bg);
+  --warn-fg: var(--qc-warning-fg);
+  --warn-border: var(--qc-warning-border);
+  --warning-bg: var(--qc-warning-bg);
+  --warning-fg: var(--qc-warning-fg);
+  --warning-border: var(--qc-warning-border);
+
+  color-scheme: dark;
+}
+
+[data-theme="light"],
+html[data-user-theme="light"],
+body[data-user-theme="light"] {
+  --bg-primary: #f8fafc;
+  --bg-card: #ffffff;
+  --bg-surface: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-muted: #475569;
+  --border-subtle: #cbd5e1;
+  --accent: #0284c7;
+  --accent-contrast: #ffffff;
+
+  /* Semantic QC status tokens */
+  --qc-pass-bg: #d1fae5;
+  --qc-pass-fg: #065f46;
+  --qc-pass-border: #6ee7b7;
+  --qc-fail-bg: #ffe4e6;
+  --qc-fail-fg: #9f1239;
+  --qc-fail-border: #fda4af;
+  --qc-in-review-bg: #e0f2fe;
+  --qc-in-review-fg: #075985;
+  --qc-in-review-border: #7dd3fc;
+  --qc-warning-bg: #fef3c7;
+  --qc-warning-fg: #92400e;
+  --qc-warning-border: #fcd34d;
+
+  /* Compatibility aliases matching SHARED_CSS across Pages 1-4 */
+  --background: var(--bg-primary);
+  --card: var(--bg-card);
+  --content: var(--bg-surface);
+  --foreground: var(--text-primary);
+  --muted-foreground: var(--text-muted);
+  --primary: var(--accent);
+  --primary-foreground: var(--accent-contrast);
+  --secondary: #f1f5f9;
+  --secondary-foreground: var(--text-primary);
+  --accent-foreground: #92400e;
+  --border: var(--border-subtle);
+  --pass-bg: var(--qc-pass-bg);
+  --pass-fg: var(--qc-pass-fg);
+  --pass-border: var(--qc-pass-border);
+  --fail-bg: var(--qc-fail-bg);
+  --fail-fg: var(--qc-fail-fg);
+  --fail-border: var(--qc-fail-border);
+  --in-review-bg: var(--qc-in-review-bg);
+  --in-review-fg: var(--qc-in-review-fg);
+  --in-review-border: var(--qc-in-review-border);
+  --info-bg: var(--qc-in-review-bg);
+  --info-fg: var(--qc-in-review-fg);
+  --info-border: var(--qc-in-review-border);
+  --warn-bg: var(--qc-warning-bg);
+  --warn-fg: var(--qc-warning-fg);
+  --warn-border: var(--qc-warning-border);
+  --warning-bg: var(--qc-warning-bg);
+  --warning-fg: var(--qc-warning-fg);
+  --warning-border: var(--qc-warning-border);
+
+  color-scheme: light;
+}

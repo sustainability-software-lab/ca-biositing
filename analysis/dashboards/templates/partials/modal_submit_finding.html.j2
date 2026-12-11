@@ -1,0 +1,147 @@
+  <!-- + Submit Audit Finding Modal (Ad-Hoc or Record/Group QC Review Queue Submission) -->
+  <div id="modal-submit-finding" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/70 p-4">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl max-w-xl w-full p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-3 border-b border-[var(--border)] pb-3">
+        <div>
+          <h2 class="text-base font-bold text-[var(--foreground)]">📝 Submit Audit Finding to QC Review Queue</h2>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+            Choose whether your audit finding applies to the <strong>Entire Replicate Group</strong> or a <strong>Single Data Point</strong>, or log a general resource observation.
+          </p>
+        </div>
+        <button id="btn-close-finding-modal" class="text-xs font-bold px-2 py-1 rounded bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">✕</button>
+      </div>
+
+      <!-- Interactive Prompt: Entire Replicate Group vs. Single Data Point -->
+      <div id="finding-scope-prompt-banner" class="bg-[var(--background)] border-2 border-[var(--primary)]/50 rounded-xl p-3.5 space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-[var(--primary)]">⚖️ Apply Audit Finding To:</span>
+          <span id="finding-scope-context-pill" class="text-[11px] font-mono text-[var(--muted-foreground)]">Select target scope below</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button type="button" id="finding-scope-btn-group" data-scope-choice="group" class="text-left p-2.5 rounded-lg border-2 border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] transition-all">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-xs font-bold text-[var(--foreground)]">📦 Entire Replicate Group</span>
+              <span id="finding-scope-group-badge" class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)]">All Replicates</span>
+            </div>
+            <p id="finding-scope-group-summary" class="text-[11px] text-[var(--muted-foreground)] mt-1 font-mono">
+              Flags all sibling replicates for this sample, experiment &amp; parameter.
+            </p>
+          </button>
+          <button type="button" id="finding-scope-btn-single" data-scope-choice="single" class="text-left p-2.5 rounded-lg border-2 border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] transition-all">
+            <div class="flex items-center justify-between gap-1">
+              <span class="text-xs font-bold text-[var(--foreground)]">🎯 Single Point Only</span>
+              <span id="finding-scope-single-badge" class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)]">1 Record</span>
+            </div>
+            <p id="finding-scope-single-summary" class="text-[11px] text-[var(--muted-foreground)] mt-1 font-mono">
+              Flags only the selected observation <code>record_id</code>.
+            </p>
+          </button>
+        </div>
+        <div id="finding-scope-replicates-wrap" class="hidden pt-1.5 border-t border-[var(--border)] space-y-1">
+          <div class="flex items-center justify-between text-[11px] text-[var(--muted-foreground)]">
+            <span>Replicates in group (click a chip to target a specific replicate):</span>
+            <span id="finding-scope-target-count" class="font-mono font-semibold text-[var(--foreground)]"></span>
+          </div>
+          <div id="finding-scope-replicates-list" class="flex flex-wrap gap-1.5"></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+        <div>
+          <label for="finding-modal-resource" class="block font-semibold text-[var(--foreground)] mb-1">Target Resource</label>
+          <select id="finding-modal-resource" class="w-full rounded-lg px-2.5 py-2 text-xs font-semibold border border-[var(--border)]"></select>
+        </div>
+        <div>
+          <label for="finding-modal-scope" class="block font-semibold text-[var(--foreground)] mb-1">Finding Scope</label>
+          <select id="finding-modal-scope" class="w-full rounded-lg px-2.5 py-2 text-xs font-semibold border border-[var(--border)]">
+            <option value="group">Whole Replicate Group (All Replicates)</option>
+            <option value="single">Single Observation (Specific record_id)</option>
+            <option value="finding">Ad-Hoc Observation / Resource Finding</option>
+          </select>
+        </div>
+        <div>
+          <label for="finding-modal-domain" class="block font-semibold text-[var(--foreground)] mb-1">Analytical Domain</label>
+          <select id="finding-modal-domain" class="w-full rounded-lg px-2.5 py-2 text-xs font-semibold border border-[var(--border)]">
+            <option value="proximate">Proximate Analysis</option>
+            <option value="ultimate">Ultimate / Elemental</option>
+            <option value="compositional">Compositional</option>
+            <option value="ash">Ash &amp; XRF Minerals</option>
+            <option value="icp">ICP Trace Metals</option>
+            <option value="calorimetry">Calorimetry (HHV/LHV)</option>
+            <option value="ftnir">FT-NIR Spectroscopy</option>
+            <option value="xrd">XRD Crystallinity</option>
+            <option value="fermentation">Fermentation</option>
+            <option value="pretreatment">Pretreatment</option>
+            <option value="general">General / Cross-Domain</option>
+          </select>
+        </div>
+        <div>
+          <label for="finding-modal-parameter" class="block font-semibold text-[var(--foreground)] mb-1">Parameter Name</label>
+          <input id="finding-modal-parameter" type="text" placeholder="e.g., moisture, ash, glucan, or Resource-Level Observation" class="w-full rounded-lg px-2.5 py-2 text-xs font-mono border border-[var(--border)]" />
+        </div>
+        <div>
+          <label for="finding-modal-record-id" class="block font-semibold text-[var(--foreground)] mb-1">Target <code>record_id</code>(s)</label>
+          <input id="finding-modal-record-id" type="text" placeholder="e.g., aim1-prox-0042 (or pipe-separated group IDs)" class="w-full rounded-lg px-2.5 py-2 text-xs font-mono border border-[var(--border)]" />
+        </div>
+        <div>
+          <label for="finding-modal-qc-status" class="block font-semibold text-[var(--foreground)] mb-1">Recommended QC Status</label>
+          <select id="finding-modal-qc-status" class="w-full rounded-lg px-2.5 py-2 text-xs font-semibold border border-[var(--border)]">
+            <option value="provisional" selected>provisional — Flagged for Analyst / PI Review (Default)</option>
+            <option value="fail">qc_fail — Exclude from Portal Slice</option>
+            <option value="pass">qc_pass — Verified Valid Replicate</option>
+            <option value="re_assay">re_assay — Flag for Bench Re-Assay</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div>
+          <label for="finding-modal-assigned-email" class="block font-semibold text-[var(--foreground)] mb-1">Assign Review Task to Email Address (optional)</label>
+          <input id="finding-modal-assigned-email" type="email" placeholder="colleague@lbl.gov (assigns this finding in the Review Queue)" class="w-full rounded-lg px-3 py-2 text-xs font-mono border border-[var(--border)]" />
+        </div>
+
+        <div>
+          <span class="block font-semibold text-[var(--foreground)] mb-1">Quick Rationale Tags</span>
+          <div id="finding-modal-chips" class="flex flex-wrap gap-1.5">
+            <button type="button" data-chip="Suspect Moisture / Dry Basis" class="finding-rationale-chip px-2 py-1 rounded-md text-[11px] font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">Suspect Moisture / Dry Basis</button>
+            <button type="button" data-chip="High Replicate RSD (>20%)" class="finding-rationale-chip px-2 py-1 rounded-md text-[11px] font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">High Replicate RSD (&gt;20%)</button>
+            <button type="button" data-chip="Unit / Basis Mixup" class="finding-rationale-chip px-2 py-1 rounded-md text-[11px] font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">Unit / Basis Mixup</button>
+            <button type="button" data-chip="Out-of-Envelope Value" class="finding-rationale-chip px-2 py-1 rounded-md text-[11px] font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">Out-of-Envelope Value</button>
+            <button type="button" data-chip="Instrument / Calibration Drift" class="finding-rationale-chip px-2 py-1 rounded-md text-[11px] font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">Instrument / Calibration Drift</button>
+            <button type="button" data-chip="Sample Prep / Contamination" class="finding-rationale-chip px-2 py-1 rounded-md text-[11px] font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">Sample Prep / Contamination</button>
+          </div>
+        </div>
+
+        <div>
+          <label for="finding-modal-note" class="block font-semibold text-[var(--foreground)] mb-1">Audit Finding Note / Observations</label>
+          <textarea id="finding-modal-note" rows="3" placeholder="e.g., This moisture value looks abnormally high compared to peer replicates — please verify raw bench sheet." class="w-full rounded-lg px-3 py-2 text-xs border border-[var(--border)]"></textarea>
+        </div>
+
+        <label class="flex items-center gap-2 cursor-pointer text-[var(--muted-foreground)]">
+          <input id="finding-modal-gsheet-sync" type="checkbox" checked class="rounded" />
+          <span>Request Google Sheets write-back when approved in the Review Queue</span>
+        </label>
+
+        <div id="finding-modal-status" class="hidden p-2.5 rounded-lg text-xs font-mono"></div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border)]">
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-finding-open-github" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--background)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] border border-[var(--border)]">
+            🚀 Open GitHub Issue
+          </button>
+          <button id="btn-finding-export-workbench" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold badge-warn hover:opacity-90">
+            ⚖️ Export to Audit Workbench
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-cancel-finding-modal" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">
+            Cancel
+          </button>
+          <button id="btn-confirm-submit-finding" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">
+            📥 Submit to Review Queue
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
