@@ -1,33 +1,24 @@
 ---
 type: Bug
 title: Dashboard client calls /v1/qc routes that do not exist; failures fall back to local-only state
-description: "The Product 2/3 dashboard client posts to /v1/qc/decisions/approve, /v1/qc/decisions/{id}/revert and /v1/qc/auth-config, none of which are registered, and reports success from localStorage."
+description: "Resolved: modular qc_client.js and live_qc_overlay.js call registered /v1/qc/decisions, /v1/qc/decisions/{id}/revert, and /v1/qc/auth/config routes in qc_review.py."
 tags: [qc, dashboard, frontend, bug]
-generated: { by: "claude-code:claude-haiku-5-5", at: "2026-10-22T21:27:08Z" }
+generated: { by: "antigravity:gemini-4-carbon", at: "2026-12-08T01:35:07Z" }
 status: stable
-code_refs: ["analysis/metadata/resource_analysis_dashboard.py", "src/ca_biositing/webservice/ca_biositing/webservice/v1/endpoints/qc_review.py"]
-sources: ["commit 587c1cb", "commit 3eba913"]
 governance: context
-stale_after: "2026-12-31"
+code_refs: [analysis/dashboards/static/js/core/qc_client.js, analysis/dashboards/static/js/components/live_qc_overlay.js, analysis/metadata/resource_analysis_dashboard.py, src/ca_biositing/webservice/ca_biositing/webservice/v1/endpoints/qc_review.py]
+stale_after: 2026-12-31
 ---
 
-## Symptom
-An analyst clicks revert or approve in the shipped Product 2/3 page. The server never sees the change. The UI shows a local success (`status: "reverted_offline"`, `source: "local"`), so the decision looks saved but is not in `qc_review_decision`.
+## Resolution
+Resolved in the `analysis/dashboards/` modular client and `/v1/qc` endpoint alignment:
+- **Approve / Submit Stage 1 Decision**: `BioCirvQcClient.submitDecision` and `approveDecision` in `analysis/dashboards/static/js/core/qc_client.js` post to the registered `POST /v1/qc/decisions` endpoint (`qc_review.py`).
+- **Revert Decision**: `BioCirvQcClient.revertDecision` in `analysis/dashboards/static/js/core/qc_client.js` posts to `POST /v1/qc/decisions/{decision_id}/revert`, which is registered on the `/v1/qc` router in `src/ca_biositing/webservice/ca_biositing/webservice/v1/endpoints/qc_review.py` (guarded by `normalizeServerDecisionId` so offline-only local IDs are not sent as invalid integer path params).
+- **Auth Config**: `initAnalystSignInBar` in `analysis/dashboards/static/js/components/live_qc_overlay.js` fetches the registered `GET /v1/qc/auth/config` route (`qc_review.py`).
+- Offline fallback entries are explicitly tagged `sync_status: "local_only"` and `source: "local"` (`status: "saved_offline"` / `"approved_offline"` / `"reverted_offline"`).
 
-## Location
-- `analysis/metadata/resource_analysis_dashboard.py:2571`: `fetch(`${id.apiBase}/v1/qc/decisions/approve`)`. No such route. Router has `POST /v1/qc/decisions` only (`qc_review.py:426`).
-- `analysis/metadata/resource_analysis_dashboard.py:2620`: `fetch(.../v1/qc/decisions/${id}/revert)`. No such route.
-- `analysis/metadata/resource_analysis_dashboard.py:2587-2600` and `:2630-2648`: on `!resp.ok` or exception, the code writes to localStorage and returns `ok: true`.
-- `analysis/metadata/resource_analysis_dashboard.py:3135`: `/v1/qc/auth-config`. The router path is `/v1/qc/auth/config` (`qc_review.py:163`).
-
-## Evidence and status
-Read from code. The generator is `analysis/metadata/resource_analysis_dashboard.py`, which embeds this JS. Not run in a browser. Whether the Product 2/3 page is currently published with this client is inferred, not checked.
-
-## Suggested fix (not applied)
-Either add the two routes to `qc_review.py` or point the client at the existing `POST /v1/qc/decisions` with a revert payload. Fix the auth-config path. Stop reporting `ok: true` for offline-only writes, or show them as unsaved.
-
-## Status
-Open at HEAD a2c8de8 (inferred from code).
+## Superseded (Historical Symptom at `a2c8de8`)
+At `a2c8de8`, inline JS embedded inside `analysis/metadata/resource_analysis_dashboard.py` posted to unregistered `/v1/qc/decisions/approve`, `/v1/qc/decisions/{id}/revert`, and `/v1/qc/auth-config` paths and silently fell back to `localStorage`.
 
 # Related Concepts
 - [/v1/qc API: routes, auth, request and response shapes](../architecture/qc-review-api-v1-qc.md): the registered routes

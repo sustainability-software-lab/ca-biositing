@@ -1,0 +1,203 @@
+{% extends "base.html.j2" %}
+{% block head_extra %}
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <style>.hidden { display: none !important; }</style>
+{% endblock %}
+{% block body_attrs %} data-bs-theme="dark"{% endblock %}
+{% block content %}
+<div class="hero text-center">
+  <div class="container d-flex flex-wrap justify-content-between align-items-center mb-3">
+    <div class="text-start">
+      <span class="badge bg-dark border border-info text-info px-3 py-2" id="gallery-user-pill">
+        👤 Session: <strong id="gallery-user-email">analyst@lbl.gov</strong>
+        (<span id="gallery-user-role">analyst</span>)
+      </span>
+    </div>
+    <div class="d-flex gap-2">
+      <a href="login.html" class="btn btn-sm btn-light fw-bold text-dark" id="link-gallery-login">
+        🔐 Portal Login / Switch Role
+      </a>
+      <button type="button" class="btn btn-sm btn-outline-light" id="btn-gallery-toggle-role">
+        ⇄ Preview Admin/Analyst Role
+      </button>
+      <button type="button" class="btn btn-sm btn-warning fw-bold text-dark" id="btn-open-bug-modal">
+        🐛 Report a Bug
+      </button>
+    </div>
+  </div>
+  <h1 class="display-5 fw-bold">BioCirV 5-Product Analytics, QC Audit &amp; Drift Suite</h1>
+  <p class="lead mb-0">BioCirV Bioeconomy Analytics · Two-Stage QC Ledger &amp; Reproducible Agent-Skill Suite</p>
+  <div class="mt-3">
+    <span class="badge bg-light text-dark px-3 py-2">Updated: {{ timestamp_str }}</span>
+  </div>
+</div>
+
+<div class="container mb-4">
+  <div class="card shadow-sm border-0" style="background: linear-gradient(135deg, #0f172a 0%, #0369a1 100%); color: white;">
+    <div class="card-body p-4">
+      <div class="row align-items-center g-3">
+        <div class="col-lg-8">
+          <span class="badge bg-info text-dark fw-bold mb-2">5-PRODUCT MODULAR RESOURCE, QC WORKBENCH &amp; DRIFT SUITE</span>
+          <h3 class="fw-bold mb-1">BioCirV Feedstock Characterization, Statistical QC, Explorer, Audit Workbench &amp; Drift Suite</h3>
+          <p class="mb-2 text-light opacity-90 small">
+            Explore all <strong>127 cataloged resources</strong> (45 with active lab records), <strong>147 field samples</strong>,
+            <strong>384 prepared samples</strong>, and <strong>11,974 observations</strong> across our 5-product architecture:
+            <strong>Product 1 (Characterization &amp; AI Brief)</strong>,
+            <strong>Product 2 (Statistical QC &amp; Lab Notes Audit)</strong>,
+            <strong>Product 3 (Interactive Data Visualizer)</strong>,
+            <strong>Product 4 (Interactive Resource QC &amp; Data Audit Workbench)</strong>, and
+            <strong>Product 5 (Admin-Only Local vs. Staging vs. Prod DB Drift Dashboard)</strong>.
+          </p>
+          <div class="d-flex flex-wrap gap-2 mt-3">
+            <a href="metadata/resource_analysis_dashboard.html" class="btn btn-sm btn-info text-dark fw-bold" target="_blank">📊 1. Characterization &amp; AI Brief</a>
+            <a href="metadata/resource_qc_outlier_dashboard.html" class="btn btn-sm btn-warning text-dark fw-bold" target="_blank">🔬 2. Statistical QC &amp; Outlier Audit</a>
+            <a href="metadata/resource_explorer_dashboard.html" class="btn btn-sm btn-light text-dark fw-bold" target="_blank">⚖️ 3. Interactive Data Visualizer</a>
+            <a href="metadata/resource_audit_workbench.html" class="btn btn-sm btn-success text-white fw-bold" target="_blank" id="hero-link-product4">
+              🛡️ 4. QC Audit Workbench
+              <span class="badge bg-warning text-dark ms-1" id="badge-my-assigned-reviews">My Assigned Reviews (0)</span>
+            </a>
+            <a
+              href="audit/db_environment_drift_dashboard.html"
+              class="btn btn-sm btn-outline-light fw-bold"
+              target="_blank"
+              id="hero-link-product5"
+              data-admin-only="true"
+            >
+              🔄 5. DB Environment Drift Audit (Admin)
+            </a>
+          </div>
+        </div>
+        <div class="col-lg-4 text-lg-end d-flex flex-column gap-2">
+          <a href="metadata/resource_analysis_dashboard.html" class="btn btn-primary fw-bold px-4 py-2 shadow" target="_blank">
+            Open Product 1: Characterization &rarr;
+          </a>
+          <a href="metadata/resource_audit_workbench.html" class="btn btn-success fw-bold px-3 py-2 shadow" target="_blank">
+            Open Product 4: QC Audit Workbench &rarr;
+          </a>
+          <a href="metadata/resource_explorer_dashboard.html" class="btn btn-outline-info text-white fw-semibold px-3 py-2" target="_blank">
+            Open Product 3: Interactive Data Visualizer &rarr;
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="container mb-5" id="suite-product-cards">
+  <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+    <div class="col" id="product-card-1">
+      <div class="card h-100 shadow-sm">
+        <div class="card-body d-flex flex-column">
+          <span class="badge bg-info text-dark align-self-start mb-2">Product 1</span>
+          <h5 class="card-title fw-bold">Resource Characterization &amp; AI Brief</h5>
+          <p class="card-text text-muted small flex-grow-1">{{ descriptions["resource_analysis_dashboard.html"] }}</p>
+          <a href="metadata/resource_analysis_dashboard.html" class="btn btn-primary w-100 mt-2">Open Product 1</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="col" id="product-card-2">
+      <div class="card h-100 shadow-sm">
+        <div class="card-body d-flex flex-column">
+          <span class="badge bg-warning text-dark align-self-start mb-2">Product 2</span>
+          <h5 class="card-title fw-bold">Statistical QC &amp; Lab Notes Audit</h5>
+          <p class="card-text text-muted small flex-grow-1">{{ descriptions["resource_qc_outlier_dashboard.html"] }}</p>
+          <a href="metadata/resource_qc_outlier_dashboard.html" class="btn btn-primary w-100 mt-2">Open Product 2</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="col" id="product-card-3">
+      <div class="card h-100 shadow-sm">
+        <div class="card-body d-flex flex-column">
+          <span class="badge bg-light text-dark align-self-start mb-2">Product 3</span>
+          <h5 class="card-title fw-bold">Interactive Data Visualizer</h5>
+          <p class="card-text text-muted small flex-grow-1">{{ descriptions["resource_explorer_dashboard.html"] }}</p>
+          <a href="metadata/resource_explorer_dashboard.html" class="btn btn-primary w-100 mt-2">Open Product 3</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="col" id="product-card-4">
+      <div class="card h-100 shadow-sm border-success">
+        <div class="card-body d-flex flex-column">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="badge bg-success">Product 4</span>
+            <span class="badge bg-warning text-dark" id="card4-assigned-reviews-badge">My Assigned Reviews (0)</span>
+          </div>
+          <h5 class="card-title fw-bold">Resource QC &amp; Data Audit Workbench</h5>
+          <p class="card-text text-muted small flex-grow-1">{{ descriptions["resource_audit_workbench.html"] }}</p>
+          <a href="metadata/resource_audit_workbench.html" class="btn btn-success w-100 mt-2 fw-bold">
+            Open Product 4 Workbench
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <div class="col" id="product-card-5-drift" data-admin-only="true">
+      <div class="card h-100 shadow-sm" id="product-card-5-inner">
+        <div class="card-body d-flex flex-column">
+          <div class="d-flex justify-content-between align-items-center mb-2">
+            <span class="badge bg-secondary">Product 5 • Admin Only</span>
+            <span class="badge bg-danger" id="product5-lock-badge">🔒 Admin Role Required</span>
+          </div>
+          <h5 class="card-title fw-bold">DB Environment Drift Dashboard</h5>
+          <p class="card-text text-muted small flex-grow-1">{{ descriptions["db_environment_drift_dashboard.html"] }}</p>
+          <a
+            href="audit/db_environment_drift_dashboard.html"
+            class="btn btn-primary w-100 mt-2"
+            id="btn-open-product5"
+          >
+            Open Product 5 Drift Audit
+          </a>
+          <div class="small text-warning mt-2" id="product5-analyst-notice">
+            Restricted to <code>admin</code> role. Switch to an Admin account on <a href="login.html" class="text-info">login.html</a>.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if categories %}
+<div class="container mb-5">
+  {% for section in categories %}
+  <div class="category-section mb-5">
+    <h2 class="border-bottom border-secondary pb-2 mb-4 fw-bold">{{ section.title }}</h2>
+    <div class="row row-cols-1 row-cols-md-2 row-cols-lg-3 g-4">
+      {% for item in section["items"] %}
+      <div class="col"{% if item.is_admin_only %} data-admin-only="true"{% endif %}>
+        <div class="card h-100 shadow-sm">
+          <div class="card-body d-flex flex-column">
+            {% if item.is_image %}
+            {% if item.is_admin_only %}
+            <img data-admin-src="{{ item.rel_path }}" alt="{{ item.title }}" class="gallery-plot-thumb" loading="lazy" />
+            {% else %}
+            <img src="{{ item.rel_path }}" alt="{{ item.title }}" class="gallery-plot-thumb" loading="lazy" />
+            {% endif %}
+            {% endif %}
+            <h5 class="card-title fw-bold">{{ item.title }}</h5>
+            <p class="card-text text-muted small flex-grow-1">{{ item.description }}</p>
+            <a href="{{ item.rel_path }}" class="btn btn-primary w-100 mt-2" target="_blank">{{ item.cta_label }}</a>
+          </div>
+          <div class="card-footer text-muted small font-monospace">
+            {{ item.rel_path }}
+          </div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
+
+<footer class="py-4 bg-dark border-top border-secondary mt-auto">
+  <div class="container text-center text-secondary">
+    <p class="mb-0">BioCirV Analysis Hub · Powered by Reproducible Agent Skills (<code>pixi run refresh-dashboards</code> &amp; <code>pixi run db-drift-compare</code>)</p>
+  </div>
+</footer>
+{% endblock %}
+{% block modals %}
+{% include "partials/modal_bug_report.html.j2" %}
+{% endblock %}

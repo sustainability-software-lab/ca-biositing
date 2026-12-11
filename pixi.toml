@@ -255,10 +255,12 @@ build-resource-analysis-dashboard = { cmd = "python analysis/metadata/resource_a
 build-resource-explorer-dashboard = { cmd = "python analysis/metadata/resource_explorer_dashboard.py", description = "Generate Page 3 (Multi-Resource Side-by-Side Comparison Canvas Explorer)." }
 build-resource-audit-workbench = { cmd = "python analysis/metadata/resource_audit_workbench.py", description = "Generate Product 4 (Resource QC & Data Audit Workbench)." }
 update-gallery = { cmd = "python scripts/generate_dashboard_gallery.py", description = "Regenerate the static HTML gallery for interactive dashboards and login portal." }
-refresh-dashboards = { cmd = "python analysis/metadata/resource_insights_engine.py && python analysis/metadata/resource_analysis_dashboard.py && python analysis/metadata/resource_explorer_dashboard.py && python analysis/metadata/resource_audit_workbench.py && python scripts/generate_dashboard_gallery.py", description = "One-command refresh of AI insights sidecar, all modular resource dashboards (Products 1-4), and 5-product gallery index." }
-update-resource-dashboard = { cmd = "python analysis/metadata/resource_insights_engine.py && python analysis/metadata/resource_explorer_dashboard.py && python analysis/metadata/resource_analysis_dashboard.py && python analysis/metadata/resource_audit_workbench.py && python scripts/generate_dashboard_gallery.py", description = "Alias for refresh-dashboards." }
+build-dashboard-suite = { cmd = "python analysis/dashboards/build_suite.py --mode portal --portal-root exports/plots", description = "Compile the modular BioCirV dashboard suite in shared-asset portal mode." }
+refresh-dashboards = { cmd = "python analysis/dashboards/build_suite.py --recompute-sidecar --write-sidecar --mode portal --portal-root exports/plots", description = "One-command refresh of AI insights sidecar, all modular resource dashboards, and 5-product gallery index in shared-asset portal mode." }
+update-resource-dashboard = { cmd = "python analysis/dashboards/build_suite.py --recompute-sidecar --write-sidecar --mode portal --portal-root exports/plots", description = "Alias for refresh-dashboards." }
 update-plots = { cmd = "python scripts/regenerate_all_plots.py", description = "Re-run all analysis scripts to regenerate plots with fresh data and update the gallery." }
 serve-gallery = { cmd = "python -m http.server 8000", cwd = "exports/plots", description = "Serve the dashboard gallery locally at http://localhost:8000." }
+test-dashboard-js = { cmd = "node --test tests/dashboards_js/", description = "Run Node.js unit tests for modular BioCirV dashboard JavaScript modules." }
 
 [tasks.qgis]
 depends-on = [{ task = "run-qgis", environment = "gis" }]

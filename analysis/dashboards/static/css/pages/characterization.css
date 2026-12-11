@@ -1,0 +1,13 @@
+/* Page 1: Resource Characterization, Stoichiometric Closure & Sample Lineage Timeline styles */
+
+/* prettier-ignore */
+.hidden { display: none !important; }
+
+#lineage-timeline-tracks-wrap {
+  position: relative;
+}
+
+.blind-analyst-mode [data-analyst-name] {
+  filter: blur(4px);
+  user-select: none;
+}

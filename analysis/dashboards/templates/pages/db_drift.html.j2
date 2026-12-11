@@ -1,0 +1,398 @@
+{% extends "base.html.j2" %}
+{% block head_extra %}
+  <script src="{{ tailwind_cdn_url }}"></script>
+  <style>.hidden { display: none !important; }</style>
+{% endblock %}
+{% block body_attrs %} class="bg-[var(--background)] text-[var(--foreground)] antialiased p-3 sm:p-5"{% endblock %}
+{% block content %}
+  <div class="max-w-[1440px] mx-auto space-y-4">
+
+    <!-- Shared Suite Top Navigation Bar -->
+    <nav class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="font-bold uppercase tracking-wider text-[var(--muted-foreground)] mr-1">BioCirV Suite:</span>
+        <a href="../metadata/resource_analysis_dashboard.html" class="px-2.5 py-1 rounded-lg font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-85 transition">
+          1. Characterization &amp; AI Brief
+        </a>
+        <a href="../metadata/resource_qc_outlier_dashboard.html" class="px-2.5 py-1 rounded-lg font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-85 transition">
+          2. Statistical QC &amp; Lab Notes Audit
+        </a>
+        <a href="../metadata/resource_explorer_dashboard.html" class="px-2.5 py-1 rounded-lg font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-85 transition">
+          3. Multi-Resource Side-by-Side Explorer
+        </a>
+        <a href="../metadata/resource_audit_workbench.html" class="px-2.5 py-1 rounded-lg font-medium bg-[var(--secondary)] text-[var(--secondary-foreground)] hover:opacity-85 transition">
+          4. QC Audit Workbench
+        </a>
+        <a href="db_environment_drift_dashboard.html" class="px-2.5 py-1 rounded-lg font-bold bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm">
+          5. DB Environment Drift
+        </a>
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="../index.html" class="px-2.5 py-1 rounded-lg font-semibold border border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition">
+          &larr; Visualization Gallery
+        </a>
+      </div>
+    </nav>
+
+    <!-- Header & Environment Pair Selector Banner -->
+    <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 shadow-sm space-y-4">
+      <div class="flex flex-wrap items-start justify-between gap-4">
+        <div class="space-y-1 max-w-3xl">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-[var(--primary)] inline-block"></span>
+            <h1 class="text-lg sm:text-xl font-bold text-[var(--foreground)]">
+              BioCirV — Local vs. Staging vs. Production Database Drift Assessment
+            </h1>
+            <span id="hdr-pair-badge" class="px-2.5 py-0.5 text-xs font-bold rounded-full badge-info font-mono"></span>
+          </div>
+          <p class="text-xs sm:text-sm text-[var(--muted-foreground)]">
+            4-Layer PostgreSQL Parity Audit across <strong>Schema, Alembic &amp; View Schema Guard (`ca_biositing` &amp; `data_portal`)</strong>, <strong>21 Core Tables &amp; 19 Materialized Views</strong>, <strong>Resource &times; Analysis-Type Coverage &amp; Lineage Sets</strong>, and <strong>Parameter Distribution &amp; Filter Funnel Attrition</strong>.
+          </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <label class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 transition cursor-pointer shadow-sm">
+            📂 Upload Custom Fingerprint JSON
+            <input type="file" id="inp-upload-fp" accept=".json" multiple class="hidden">
+          </label>
+          <button id="btn-cli-help" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 transition">
+            ⚡ Live DB Extract CLI
+          </button>
+          <button id="btn-export-csv" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 transition">
+            ⬇ Export Active Diff CSV
+          </button>
+          <button id="btn-open-bug-modal" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 transition" title="Report a Bug or Drift Issue on GitHub">
+            🐛 Report a Bug
+          </button>
+          <button id="btn-theme-toggle" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90 transition">
+            ☀️ Light Mode
+          </button>
+        </div>
+      </div>
+
+      <!-- Environment Capture Status Pills + Pair Selector -->
+      <div class="pt-3 border-t border-[var(--border)] flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5" id="pair-selector-group">
+          <span class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)] mr-1">Compare Mode:</span>
+          <button data-mode="local_vs_staging" class="mode-btn px-3 py-1.5 rounded-lg text-xs font-bold transition">
+            Local vs. Staging
+          </button>
+          <button data-mode="staging_vs_production" class="mode-btn px-3 py-1.5 rounded-lg text-xs font-bold transition">
+            Staging vs. Production
+          </button>
+          <button data-mode="local_vs_production" class="mode-btn px-3 py-1.5 rounded-lg text-xs font-bold transition">
+            Local vs. Production
+          </button>
+          <button data-mode="three_way" class="mode-btn px-3 py-1.5 rounded-lg text-xs font-bold transition">
+            3-Way Matrix (Local &middot; Staging &middot; Prod)
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 text-xs" id="env-capture-badges"></div>
+      </div>
+
+      <!-- Collapsible CLI & Cloud SQL Auth Proxy Drawer -->
+      <div id="cli-drawer" class="hidden pt-3 border-t border-[var(--border)] bg-[var(--content)] rounded-lg p-3 text-xs space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-[var(--foreground)]">Live Cloud SQL Auth Proxy &amp; Fingerprint Extraction Commands (`resources/config/db_reset.yaml`)</span>
+          <button id="btn-close-cli" class="text-[var(--muted-foreground)] hover:text-[var(--foreground)] font-bold">&times; Close</button>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2 font-mono text-[11px]">
+          <div class="p-2 rounded bg-[var(--card)] border border-[var(--border)]">
+            <div class="font-sans font-bold text-[var(--primary)] mb-1">1. Extract Local (:5432)</div>
+            <code>pixi run python analysis/audit/db_environment_drift.py --extract-env local --compare</code>
+          </div>
+          <div class="p-2 rounded bg-[var(--card)] border border-[var(--border)]">
+            <div class="font-sans font-bold text-amber-600 mb-1">2. Extract Staging (:5434 Proxy)</div>
+            <code>pixi run python analysis/audit/db_environment_drift.py --extract-env staging --port 5434 --compare</code>
+          </div>
+          <div class="p-2 rounded bg-[var(--card)] border border-[var(--border)]">
+            <div class="font-sans font-bold text-rose-600 mb-1">3. Extract Production (:5435 Proxy)</div>
+            <code>pixi run python analysis/audit/db_environment_drift.py --extract-env production --port 5435 --compare</code>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Top Executive Drift Scorecard (5 KPI Cards including View Schema Guard) -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5" id="executive-scorecard"></section>
+
+    <!-- Critical Drift Findings & Remediation Banner -->
+    <section class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-2.5" id="critical-findings-box"></section>
+
+    <!-- 4-Tab Navigation Bar -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-1.5 shadow-sm flex flex-wrap gap-1.5" id="tab-nav">
+      <button data-tab="tab-parity" class="tab-btn flex-1 min-w-[200px] py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition">
+        1. Table, View &amp; Schema Guard Parity (40)
+      </button>
+      <button data-tab="tab-heatmap" class="tab-btn flex-1 min-w-[200px] py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition">
+        2. Resource &times; Analysis Drift Heatmap
+      </button>
+      <button data-tab="tab-lineage" class="tab-btn flex-1 min-w-[200px] py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition">
+        3. Lineage Set-Diff &amp; Missing Entities
+      </button>
+      <button data-tab="tab-funnel" class="tab-btn flex-1 min-w-[200px] py-2 px-3 rounded-lg text-xs sm:text-sm font-bold transition">
+        4. Parameter Shift (&gt;5%) &amp; Filter Funnel
+      </button>
+    </div>
+
+    <!-- TAB 1: Table & Materialized View Parity + View Schema Guard -->
+    <section id="tab-parity" class="tab-panel space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-[var(--foreground)]">Diverging Row-Count Delta Waterfall (21 Core Tables &amp; 19 Materialized Views)</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Positive bars indicate Source environment has more rows than Target; negative bars indicate Target has more rows (e.g. un-deduplicated legacy ICP rows in Prod).</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <select id="sel-parity-layer" class="rounded-lg border px-2.5 py-1.5 font-semibold">
+              <option value="all">All Objects (21 Tables + 19 Views)</option>
+              <option value="table">Core Tables Only (21)</option>
+              <option value="view">Materialized Views Only (19)</option>
+              <option value="drifted">Drifted / Stale Objects Only</option>
+            </select>
+            <select id="sel-parity-metric" class="rounded-lg border px-2.5 py-1.5 font-semibold">
+              <option value="pct">Plot % Difference (%)</option>
+              <option value="abs">Plot Absolute Row Delta (&Delta; rows)</option>
+            </select>
+          </div>
+        </div>
+        <div id="plot-parity-waterfall" class="w-full" style="height: 430px;"></div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <h3 class="text-sm font-bold text-[var(--foreground)]">Searchable Schema, Table &amp; Materialized View Parity Table</h3>
+          <div class="flex flex-wrap items-center gap-2">
+            <input type="search" id="inp-parity-search" placeholder="Filter table, view, or status..." class="rounded-lg border px-3 py-1 text-xs w-64">
+          </div>
+        </div>
+        <div class="overflow-x-auto max-h-[520px] overflow-y-auto border border-[var(--border)] rounded-lg">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-[var(--content)] sticky top-0 z-10 border-b border-[var(--border)] text-[var(--muted-foreground)] uppercase">
+              <tr>
+                <th class="py-2.5 px-3">Schema &middot; Object</th>
+                <th class="py-2.5 px-3">Category</th>
+                <th class="py-2.5 px-3 text-right">Local (:5432)</th>
+                <th class="py-2.5 px-3 text-right">Staging (:5434)</th>
+                <th class="py-2.5 px-3 text-right">Prod (:5435)</th>
+                <th class="py-2.5 px-3 text-right" id="th-parity-delta">&Delta; (Source - Target)</th>
+                <th class="py-2.5 px-3 text-right">% Diff</th>
+                <th class="py-2.5 px-3 text-center">Col Schema / Def Hash</th>
+                <th class="py-2.5 px-3 text-center">Parity Status</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-parity" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- View Schema Guard: ca_biositing & data_portal Column & Data-Type Parity Inspector -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-3" id="view-schema-guard-section">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[11px] font-bold badge-pass" id="vsg-header-badge">SCHEMA GUARD</span>
+              <h3 class="text-sm sm:text-base font-bold text-[var(--foreground)]">
+                View Schema Guard: <code>ca_biositing</code> (8 Views) &amp; <code>data_portal</code> (11 Views) Column &amp; Data-Type Parity
+              </h3>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+              Verifies that every view in <code>ca_biositing</code> and <code>data_portal</code> exposes the exact same ordered column names and PostgreSQL data types across Local, Staging, and Production. Click any view chip below or filter by schema/column to inspect.
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <select id="sel-vsg-schema" class="rounded-lg border px-2.5 py-1.5 font-semibold">
+              <option value="all">All Schemas (19 Views · 239 Columns)</option>
+              <option value="data_portal">data_portal Schema Only (11 Views · 139 Columns)</option>
+              <option value="ca_biositing">ca_biositing Schema Only (8 Views · 100 Columns)</option>
+              <option value="mismatch">Schema Mismatches / Type Drift Only</option>
+            </select>
+            <select id="sel-vsg-view" class="rounded-lg border px-2.5 py-1.5 font-semibold">
+              <option value="all">All Views in Selected Schema</option>
+            </select>
+            <input type="search" id="inp-vsg-search" placeholder="Search column name or data type..." class="rounded-lg border px-3 py-1.5 text-xs w-56">
+          </div>
+        </div>
+
+        <!-- Clickable 19-View Schema Guard Status Chips -->
+        <div id="vsg-view-pills" class="flex flex-wrap gap-1.5 pt-1"></div>
+
+        <!-- Column-by-Column Schema Guard Table -->
+        <div class="overflow-x-auto max-h-[460px] overflow-y-auto border border-[var(--border)] rounded-lg">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-[var(--content)] sticky top-0 z-10 border-b border-[var(--border)] text-[var(--muted-foreground)] uppercase">
+              <tr>
+                <th class="py-2 px-3 w-12 text-center">#</th>
+                <th class="py-2 px-3">Schema &middot; View Name</th>
+                <th class="py-2 px-3">Column Name</th>
+                <th class="py-2 px-3">Canonical SQLModel Type</th>
+                <th class="py-2 px-3">Local (:5432) Type</th>
+                <th class="py-2 px-3">Staging (:5434) Type</th>
+                <th class="py-2 px-3">Prod (:5435) Type</th>
+                <th class="py-2 px-3 text-center">Schema Guard Status</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-vsg-columns" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Resource x Analysis Type Drift Heatmap -->
+    <section id="tab-heatmap" class="tab-panel hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-8 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 class="text-base font-bold text-[var(--foreground)]">Resource &times; Analysis Type Coverage &amp; Drift Matrix</h2>
+              <p class="text-xs text-[var(--muted-foreground)]">Click any cell to inspect exact `Local / Staging / Prod` counts, QC pass/fail split, and sample/record IDs.</p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2 text-xs">
+              <select id="sel-heat-display" class="rounded-lg border px-2.5 py-1 font-semibold">
+                <option value="delta">Cell Text: &Delta; Rows (Source - Target)</option>
+                <option value="slash">Cell Text: Local / Staging / Prod</option>
+                <option value="qc">Cell Text: QC Pass Rate &Delta; (%)</option>
+              </select>
+              <select id="sel-heat-filter" class="rounded-lg border px-2.5 py-1 font-semibold">
+                <option value="all">All 45 Active Resources</option>
+                <option value="drifted">Resources with Drift Only</option>
+                <option value="missing_prod">Resources Missing in Prod (6)</option>
+              </select>
+              <input type="search" id="inp-heat-search" placeholder="Search resource..." class="rounded-lg border px-2.5 py-1 text-xs w-44">
+            </div>
+          </div>
+
+          <div class="overflow-x-auto max-h-[640px] overflow-y-auto border border-[var(--border)] rounded-lg">
+            <table class="w-full border-collapse text-[11px]" id="tbl-heatmap"></table>
+          </div>
+        </div>
+
+        <!-- Click-to-Inspect Cell Drilldown Panel -->
+        <div class="lg:col-span-4 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-3 flex flex-col justify-between">
+          <div id="heat-drilldown-content" class="space-y-3"></div>
+          <div class="pt-3 border-t border-[var(--border)]">
+            <h4 class="text-xs font-bold uppercase tracking-wider text-[var(--muted-foreground)] mb-2">QC Pass / Fail Distribution Shift by Table</h4>
+            <div id="qc-table-mini-summary" class="space-y-1.5 max-h-[260px] overflow-y-auto pr-1"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Lineage Set-Difference & Missing Entities -->
+    <section id="tab-lineage" class="tab-panel hidden space-y-4">
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-[var(--foreground)]">Sample &amp; Entity Lineage Set-Difference Explorer</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Exact set-difference audit of `resource.name`, `field_sample.name`, `prepared_sample.name`, and `experiment.name` across environments.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <button data-entity="prepared_samples" class="entity-btn px-3 py-1.5 rounded-lg font-bold">Prepared Samples (384)</button>
+            <button data-entity="field_samples" class="entity-btn px-3 py-1.5 rounded-lg font-bold">Field Samples (147)</button>
+            <button data-entity="resources" class="entity-btn px-3 py-1.5 rounded-lg font-bold">Resources (127)</button>
+            <button data-entity="experiments" class="entity-btn px-3 py-1.5 rounded-lg font-bold">Experiments (109)</button>
+          </div>
+        </div>
+
+        <!-- 4 Set-Bucket Summary Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3" id="lineage-bucket-cards"></div>
+
+        <!-- Search & Set Table -->
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <div class="text-xs font-bold text-[var(--muted-foreground)]" id="lineage-table-title">Showing entities:</div>
+          <input type="search" id="inp-lineage-search" placeholder="Search sample, resource, provider, or prep method..." class="rounded-lg border px-3 py-1.5 text-xs w-80">
+        </div>
+
+        <div class="overflow-x-auto max-h-[480px] overflow-y-auto border border-[var(--border)] rounded-lg">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-[var(--content)] sticky top-0 z-10 border-b border-[var(--border)] text-[var(--muted-foreground)] uppercase">
+              <tr>
+                <th class="py-2.5 px-3">Entity Name</th>
+                <th class="py-2.5 px-3">Parent Resource</th>
+                <th class="py-2.5 px-3">Lineage / Prep Metadata</th>
+                <th class="py-2.5 px-3 text-center">Local (:5432)</th>
+                <th class="py-2.5 px-3 text-center">Staging (:5434)</th>
+                <th class="py-2.5 px-3 text-center">Production (:5435)</th>
+                <th class="py-2.5 px-3 text-center">Promotion Status</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-lineage" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Parameter Value Shift & Filter Funnel Audit -->
+    <section id="tab-funnel" class="tab-panel hidden space-y-4">
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+        <div class="lg:col-span-6 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-3">
+          <h2 class="text-base font-bold text-[var(--foreground)]">Portal Filter Funnel Waterfall (`ca_biositing.analysis_data_view`)</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Tracks step-by-step row attrition from raw candidate pool through `qc_pass`, `EXCLUDED_RESOURCES`, `EXCLUDED_PROVIDERS`, and `ULTIMATE_PARAMETERS`.</p>
+          <div id="plot-funnel-bars" class="w-full" style="height: 320px;"></div>
+        </div>
+
+        <div class="lg:col-span-6 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-3">
+          <h2 class="text-base font-bold text-[var(--foreground)]">Step-by-Step Filter Funnel &amp; Retention Ratio Audit</h2>
+          <p class="text-xs text-[var(--muted-foreground)]">Separates base-table ingestion drift from centralized filter changes (`0022_exclude_jaguar_provider`) and unrefreshed MVs (`pixi run refresh-views`).</p>
+          <div class="overflow-x-auto border border-[var(--border)] rounded-lg">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead class="bg-[var(--content)] border-b border-[var(--border)] text-[var(--muted-foreground)] uppercase">
+                <tr>
+                  <th class="py-2 px-3">Filter Funnel Stage</th>
+                  <th class="py-2 px-3 text-right">Local (:5432)</th>
+                  <th class="py-2 px-3 text-right">Staging (:5434)</th>
+                  <th class="py-2 px-3 text-right">Prod (:5435)</th>
+                  <th class="py-2 px-3">Drift Diagnosis</th>
+                </tr>
+              </thead>
+              <tbody id="tbody-funnel-stages" class="divide-y divide-[var(--border)]"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- Parameter Mean/Median Shift Table (>5% highlighted) -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-[var(--foreground)]">Parameter Value Distribution &amp; Mean Shift Audit (`&gt;5%` Shift Flagged)</h2>
+            <p class="text-xs text-[var(--muted-foreground)]">Compares QC-passing `n`, `mean`, `SD`, and `median` per `(analysis_type, parameter_name)` across environments.</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <select id="sel-param-filter" class="rounded-lg border px-2.5 py-1.5 font-semibold">
+              <option value="flagged">Flagged Shifts (&gt;5% Mean Shift) Only</option>
+              <option value="all">All 117 Parameter Slices</option>
+            </select>
+            <select id="sel-param-at" class="rounded-lg border px-2.5 py-1.5 font-semibold">
+              <option value="all">All Analysis Types</option>
+            </select>
+            <input type="search" id="inp-param-search" placeholder="Search parameter or unit..." class="rounded-lg border px-3 py-1.5 text-xs w-56">
+          </div>
+        </div>
+
+        <div class="overflow-x-auto max-h-[480px] overflow-y-auto border border-[var(--border)] rounded-lg">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-[var(--content)] sticky top-0 z-10 border-b border-[var(--border)] text-[var(--muted-foreground)] uppercase">
+              <tr>
+                <th class="py-2.5 px-3">Analysis Type</th>
+                <th class="py-2.5 px-3">Parameter (Unit)</th>
+                <th class="py-2.5 px-3 text-right">Local Mean &plusmn; SD (n)</th>
+                <th class="py-2.5 px-3 text-right">Staging Mean &plusmn; SD (n)</th>
+                <th class="py-2.5 px-3 text-right">Prod Mean &plusmn; SD (n)</th>
+                <th class="py-2.5 px-3 text-right">Median (L / S / P)</th>
+                <th class="py-2.5 px-3 text-right" id="th-param-shift">Mean % Shift</th>
+                <th class="py-2.5 px-3 text-center">Shift Flag</th>
+              </tr>
+            </thead>
+            <tbody id="tbody-param-shifts" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </div>
+{% endblock %}
+{% block modals %}
+{% include "partials/modal_bug_report.html.j2" %}
+{% endblock %}

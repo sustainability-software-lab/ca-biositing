@@ -1,0 +1,81 @@
+{% extends "base.html.j2" %}
+{% block head_extra %}
+  {%- if tailwind_cdn_url %}
+  <script src="{{ tailwind_cdn_url }}"></script>
+  {%- endif %}
+{% endblock %}
+{% block body_attrs %} class="bg-[var(--background)] text-[var(--foreground)] antialiased p-2 select-none"{% endblock %}
+{% block content %}
+  <div class="bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded-xl p-3 shadow-sm max-w-4xl mx-auto">
+    <!-- Top Header -->
+    <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[var(--border)]">
+      <div class="flex items-center gap-2">
+        <div class="w-2.5 h-2.5 rounded-full bg-[#00B5E2]"></div>
+        <h2 class="text-sm font-semibold tracking-tight">BioCirV Quick Resource Widget</h2>
+        <span id="w-badge-count" class="text-xs px-2 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--secondary-foreground)] font-medium">906 obs</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1 bg-[var(--background)] p-0.5 rounded-lg border border-[var(--border)]">
+          <button id="w-tab-scatter" onclick="setWidgetTab('scatter')" class="text-xs px-2 py-0.5 rounded font-medium bg-[var(--primary)] text-[var(--primary-foreground)]">Scatter</button>
+          <button id="w-tab-strip" onclick="setWidgetTab('strip')" class="text-xs px-2 py-0.5 rounded font-medium text-[var(--muted-foreground)]">Strip</button>
+        </div>
+        <a href="resource_explorer_dashboard.html" class="text-xs px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-[#00B5E2] font-medium hover:underline">Full Suite &rarr;</a>
+        <button id="w-theme-btn" onclick="toggleWidgetTheme()" class="text-xs px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] text-[var(--muted-foreground)]">☀️ Light</button>
+      </div>
+    </div>
+
+    <!-- Single-Row Filter Bar -->
+    <div class="flex flex-wrap items-center gap-2 py-1.5 border-b border-[var(--border)] text-xs">
+      <div class="flex items-center gap-1">
+        <span class="text-[var(--muted-foreground)] font-medium">Analysis:</span>
+        <select id="w-domain" onchange="onWidgetDomainOrResourceChange()" class="rounded px-1.5 py-0.5 border border-[var(--border)] text-xs">
+          <option value="proximate" selected>Proximate</option>
+          <option value="calorimetry">Calorimetry</option>
+          <option value="compositional">Compositional</option>
+          <option value="ultimate">Ultimate</option>
+          <option value="xrd">XRD</option>
+          <option value="icp">ICP</option>
+          <option value="xrf">XRF</option>
+          <option value="pretreatment">Pretreatment</option>
+          <option value="fermentation">Fermentation</option>
+          <option value="gasification">Gasification</option>
+        </select>
+      </div>
+      <div class="flex items-center gap-1">
+        <span class="text-[var(--muted-foreground)] font-medium">Resource:</span>
+        <select id="w-resource" onchange="onWidgetDomainOrResourceChange()" class="rounded px-1.5 py-0.5 border border-[var(--border)] text-xs max-w-[160px]"></select>
+      </div>
+      <div class="flex items-center gap-1">
+        <span class="text-[var(--muted-foreground)] font-medium">Sample:</span>
+        <select id="w-sample" onchange="applyWidgetFilters()" class="rounded px-1.5 py-0.5 border border-[var(--border)] text-xs max-w-[145px]"></select>
+      </div>
+      <div class="flex items-center gap-1">
+        <span class="text-[var(--muted-foreground)] font-medium">Status / QC:</span>
+        <select id="w-qc" onchange="applyWidgetFilters()" class="rounded px-1.5 py-0.5 border border-[var(--border)] text-xs">
+          <option value="ALL">All Statuses &amp; QC</option>
+          <option value="Portal Compliant">Portal Compliant</option>
+          <option value="Raw">Raw / Portal Excluded</option>
+          <option value="pass" selected>qc_pass: pass</option>
+          <option value="fail">qc_pass: fail</option>
+        </select>
+      </div>
+    </div>
+
+    <!-- Compact 12-Column Canvas + Inspector -->
+    <div class="grid grid-cols-12 gap-2.5 pt-2 items-start">
+      <div class="col-span-8 bg-[var(--background)] border border-[var(--border)] rounded-lg p-2 relative">
+        <canvas id="w-canvas" width="460" height="265" style="width: 100%; height: 265px;" class="w-full h-[265px] cursor-crosshair block"></canvas>
+        <div id="w-tooltip" class="hidden pointer-events-none absolute z-20 bg-[var(--card)] text-[var(--foreground)] border border-[var(--border)] rounded-lg p-1.5 shadow-lg text-xs max-w-[210px]"></div>
+      </div>
+      <div class="col-span-4 flex flex-col gap-1.5">
+        <div id="w-kpis" class="grid grid-cols-1 gap-1.5"></div>
+        <div class="bg-[var(--background)] border border-[#00B5E2]/60 rounded-lg p-2">
+          <div class="text-xs font-semibold mb-1">Pinned Record</div>
+          <div id="w-pinned" class="text-xs text-[var(--muted-foreground)] space-y-0.5 min-h-[82px]">
+            Click any point on the canvas to inspect record details.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+{% endblock %}

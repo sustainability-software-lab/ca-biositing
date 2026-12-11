@@ -40,7 +40,7 @@ BUILTIN_LOGIN_HTML = """<!DOCTYPE html>
       function getNextUrl() {
         var params = new URLSearchParams(window.location.search);
         var next = params.get("next");
-        if (next && next.startsWith("/") && !next.startsWith("//")) return next;
+        if (next && next.startsWith("/") && !next.startsWith("//") && next.indexOf("\\\\") === -1) return next;
         return "/v1/dashboards/index.html";
       }
       function onGoogleCredential(resp) {

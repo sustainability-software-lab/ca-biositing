@@ -1,3 +1,15 @@
+## 2026-12-11
+* **Update**: Updated concept `bugs/dashboards-report-bug-github-repo-mismatch.md`.
+* **Update**: Updated concept `bugs/doc-drift-dashboard-privacy-gate.md`.
+* **Update**: Updated concept `architecture/ci-gh-pages-gallery-consumer.md`.
+* **Update**: Updated concept `architecture/analysis-resource-dashboard-suite.md`.
+
+## 2026-12-08
+* **Update**: Updated concept `architecture/analysis-resource-dashboard-suite.md`.
+* **Update**: Updated concept `bugs/dashboard-client-calls-missing-qc-routes.md`.
+* **Update**: Updated concept `facts/issue-536-dedupe-report-a-bug.md`.
+* **Update**: Updated concept `architecture/analysis-resource-dashboard-suite.md`.
+
 ## 2026-12-04
 * **Update**: Linked `decisions/ai-trailer-commit-msg-hook.md` to `decisions/ai-contribution-policy.md` (Enforces this policy at commit time).
 * **Creation**: Documented concept `decisions/ai-trailer-commit-msg-hook.md` (Enforce the AI attribution policy with a commit-msg hook).

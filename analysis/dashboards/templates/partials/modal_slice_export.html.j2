@@ -1,0 +1,133 @@
+  <!-- Collaborator Multi-Resource & Multi-Page Slice (.html / .csv) Export Modal -->
+  <div id="modal-export-slice" class="fixed inset-0 z-50 hidden flex items-center justify-center bg-black/70 p-4">
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl max-w-xl w-full p-5 shadow-2xl space-y-3.5 max-h-[92vh] overflow-y-auto">
+      <div class="flex items-start justify-between gap-3 border-b border-[var(--border)] pb-3">
+        <div>
+          <h2 class="text-base font-bold text-[var(--foreground)]">📤 Export Collaborator Slice (.html &amp; .csv)</h2>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+            Generates a standalone, zero-leakage <code>.html</code> dashboard and <code>.csv</code> dataset containing <strong>only</strong> the selected biomass resources, dashboard pages, and active filter choices.
+          </p>
+        </div>
+        <button id="btn-close-slice-modal" class="text-xs font-bold px-2 py-1 rounded bg-[var(--secondary)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]">✕</button>
+      </div>
+
+      <div class="space-y-3 text-xs">
+        <div class="space-y-1.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <label class="font-semibold text-[var(--foreground)]">
+              1. Target Biomass Resources <span id="slice-selected-res-badge" class="font-mono text-[11px] text-[var(--primary)] ml-1">(1 selected)</span>
+            </label>
+            <div class="flex items-center gap-1">
+              <button type="button" id="btn-slice-res-active" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--secondary)] text-[var(--foreground)] border border-[var(--border)] hover:border-[var(--primary)]">Use Page Selection</button>
+              <button type="button" id="btn-slice-res-all" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--secondary)] text-[var(--foreground)] border border-[var(--border)] hover:border-[var(--primary)]">Select All</button>
+              <button type="button" id="btn-slice-res-clear" class="px-2 py-0.5 rounded text-[11px] font-semibold bg-[var(--secondary)] text-[var(--muted-foreground)] border border-[var(--border)] hover:text-[var(--foreground)]">Clear</button>
+            </div>
+          </div>
+          <input id="slice-modal-resource-search" type="text" placeholder="Search biomass resources..." class="w-full rounded-lg px-2.5 py-1.5 text-xs border border-[var(--border)]" />
+          <div id="slice-modal-resources-list" class="max-h-36 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)]"></div>
+          <select id="slice-modal-resource" class="hidden"></select>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="font-semibold text-[var(--foreground)]">2. Dashboard Pages / Views to Export</div>
+          <div class="grid grid-cols-1 gap-1.5">
+            <label class="flex items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input id="slice-page-char" type="checkbox" value="char" checked class="slice-page-checkbox rounded" />
+              <span><strong>1. Resource Characterization &amp; AI Brief</strong> <span class="badge-pass px-1.5 py-0.5 rounded font-mono text-[10px] ml-1">Default</span></span>
+            </label>
+            <label class="flex items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input id="slice-page-explorer" type="checkbox" value="explorer" checked class="slice-page-checkbox rounded" />
+              <span><strong>3. Data Visualizer</strong> <span class="badge-pass px-1.5 py-0.5 rounded font-mono text-[10px] ml-1">Default</span></span>
+            </label>
+            <label class="flex items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input id="slice-page-qc" type="checkbox" value="qc" class="slice-page-checkbox rounded" />
+              <span><strong>2. Statistical Snapshot</strong> <span class="text-[var(--muted-foreground)] text-[11px]">(Optional internal QC view)</span></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="font-semibold text-[var(--foreground)]">3. Active Parameter, Sample &amp; Method Filter Scope</div>
+          <label class="flex items-start gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+            <input id="slice-apply-active-filters" type="checkbox" checked class="rounded mt-0.5" />
+            <div>
+              <div class="font-medium text-[var(--foreground)]">Reflect active page choices for <code>parameters/units</code>, <code>prepared_samples</code>, <code>field_samples</code>, and <code>methods</code></div>
+              <div class="text-[11px] text-[var(--muted-foreground)]">If specific items are selected on the page, exports only those selections; if none are selected for a filter, exports all.</div>
+              <div id="slice-active-filters-summary" class="mt-1 font-mono text-[11px] text-[var(--primary)]"></div>
+            </div>
+          </label>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="font-semibold text-[var(--foreground)]">4. Collection Date or Run / Prep Date Filter (<code>from_date</code> &mdash; <code>to_date</code>)</div>
+          <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] items-end">
+            <div>
+              <label for="slice-date-type" class="block text-[10px] font-semibold uppercase text-[var(--muted-foreground)] mb-0.5">Date Basis</label>
+              <select id="slice-date-type" class="w-full rounded px-2 py-1 text-xs border border-[var(--border)] font-semibold">
+                <option value="any">Collection or Run Date</option>
+                <option value="collected">Collection Date Only</option>
+                <option value="run">Run / Prep Date Only</option>
+              </select>
+            </div>
+            <div>
+              <label for="slice-from-date" class="block text-[10px] font-semibold uppercase text-[var(--muted-foreground)] mb-0.5">From Date</label>
+              <input id="slice-from-date" type="date" class="w-full rounded px-2 py-1 text-xs border border-[var(--border)] font-mono" />
+            </div>
+            <div>
+              <label for="slice-to-date" class="block text-[10px] font-semibold uppercase text-[var(--muted-foreground)] mb-0.5">To Date</label>
+              <input id="slice-to-date" type="date" class="w-full rounded px-2 py-1 text-xs border border-[var(--border)] font-mono" />
+            </div>
+            <div>
+              <button type="button" id="btn-slice-clear-dates" class="w-full px-2 py-1 rounded text-[11px] font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:border-[var(--primary)]">
+                Clear Dates
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="font-semibold text-[var(--foreground)]">5. QC Status Inclusion Scope (Default: <code>qc_pass = pass</code>)</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+            <label class="flex items-center gap-1.5 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input id="slice-qc-pass" type="checkbox" checked class="rounded" />
+              <span><code>qc_pass = pass</code></span>
+            </label>
+            <label class="flex items-center gap-1.5 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input id="slice-qc-fail" type="checkbox" class="rounded" />
+              <span><code>qc_pass = fail</code></span>
+            </label>
+            <label class="flex items-center gap-1.5 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+              <input id="slice-qc-unscored" type="checkbox" class="rounded" />
+              <span>Unscored / Prov.</span>
+            </label>
+          </div>
+          <label class="flex items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-red-500/35 cursor-pointer">
+            <input id="slice-exclude-high-rsd" type="checkbox" class="rounded" />
+            <span>Exclude High RSD (<code>&gt; 20%</code>) replicate groups <span class="text-[var(--muted-foreground)]">(retains <code>n=1</code> singletons &amp; trace &lt;100 ppm)</span></span>
+          </label>
+        </div>
+
+        <div class="space-y-1.5">
+          <div class="font-semibold text-[var(--foreground)]">6. Collaborator Privacy &amp; Metadata</div>
+          <label class="flex items-center gap-2 p-2 rounded-lg bg-[var(--background)] border border-[var(--border)] cursor-pointer">
+            <input id="slice-mask-analyst" type="checkbox" checked class="rounded" />
+            <span>Mask analyst emails (anonymous <code>provider_code</code> codenames are preserved as-is)</span>
+          </label>
+        </div>
+
+        <div id="slice-preview-count" class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--primary)]/40 font-mono text-xs text-[var(--foreground)]"></div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[var(--border)]">
+        <button id="btn-cancel-slice-modal" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">
+          Cancel
+        </button>
+        <button id="btn-download-slice-csv-modal" class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 text-white hover:opacity-90">
+          ⬇ Download Sliced CSV (.csv)
+        </button>
+        <button id="btn-confirm-slice-export" class="px-4 py-1.5 rounded-lg text-xs font-bold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">
+          ⬇ Download Standalone Slice (.html)
+        </button>
+      </div>
+    </div>
+  </div>

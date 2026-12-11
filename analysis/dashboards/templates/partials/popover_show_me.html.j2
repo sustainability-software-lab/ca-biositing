@@ -1,0 +1,27 @@
+  <!-- Shared Contextual Flag "Show me" Mini-Plot Popover (Card 13) -->
+  <div id="audit-flag-show-me-popover" class="hidden fixed z-[65] w-[460px] max-w-[94vw] rounded-2xl border-2 border-[var(--primary)] bg-[var(--card)] text-[var(--foreground)] shadow-2xl p-4 space-y-2.5" style="background-color: var(--card, #0f172a); color: var(--foreground, #f8fafc); opacity: 1; backdrop-filter: none; box-shadow: 0 24px 48px rgba(2, 6, 23, 0.85);" role="dialog" aria-label="Contextual Flag Slice Mini-Plot">
+    <div class="flex items-start justify-between gap-2 border-b border-[var(--border)] pb-2">
+      <div>
+        <div id="show-me-popover-title" class="text-xs font-bold text-[var(--foreground)] flex items-center gap-1.5">
+          <span>👁 Contextual Slice Mini-Plot</span>
+        </div>
+        <div id="show-me-popover-subtitle" class="text-[11px] font-mono text-[var(--muted-foreground)] mt-0.5"></div>
+      </div>
+      <button id="btn-close-show-me-popover" type="button" onclick="window.closeFlagShowMePopover && window.closeFlagShowMePopover()" class="px-2 py-0.5 rounded text-xs font-mono bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:border-[var(--primary)]" title="Close mini-plot popover">✕</button>
+    </div>
+    <div id="show-me-flag-pills" class="flex flex-wrap items-center gap-1 text-[10px] font-mono"></div>
+    <div id="show-me-mini-svg-wrap" class="rounded-xl border border-[var(--border)] bg-[var(--background)] p-2" style="background-color: var(--background, #020617); opacity: 1;">
+      <svg id="show-me-mini-svg" viewBox="0 0 420 150" width="100%" height="150" role="img" aria-label="Flagged Replicate Group vs Peer Slice Distribution"></svg>
+    </div>
+    <div id="show-me-proximate-bar" class="hidden rounded-xl border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11px] font-mono space-y-1"></div>
+    <div id="show-me-legend" class="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-[var(--muted-foreground)] pt-0.5">
+      <span class="inline-flex items-center gap-1"><span style="display:inline-block;width:9px;height:9px;border-radius:9999px;background:rgba(148,163,184,0.45);border:1.5px solid #64748b;"></span>⚪ Peer Slice Points</span>
+      <span class="inline-flex items-center gap-1"><span style="display:inline-block;width:10px;height:10px;border-radius:9999px;background:rgba(59,130,246,0.22);border:2px solid #2563eb;"></span>🔵 Target Replicate Group</span>
+      <span class="inline-flex items-center gap-1"><span style="display:inline-block;width:11px;height:11px;border-radius:9999px;background:rgba(239,68,68,0.28);border:2.5px solid #dc2626;"></span>🔴 Flagged Outlier</span>
+      <span class="inline-flex items-center gap-1"><span class="font-bold text-red-500">◆✕</span> qc_fail (Demarcated)</span>
+    </div>
+    <div class="flex items-center justify-between gap-2 border-t border-[var(--border)] pt-2 text-[11px]">
+      <span id="show-me-stats-summary" class="font-mono text-[10px] text-[var(--muted-foreground)]"></span>
+      <a id="show-me-open-visualizer-link" href="resource_explorer_dashboard.html" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90 whitespace-nowrap">Open in Data Visualizer ↗</a>
+    </div>
+  </div>
