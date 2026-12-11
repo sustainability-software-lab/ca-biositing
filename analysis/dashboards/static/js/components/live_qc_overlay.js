@@ -237,6 +237,17 @@
             explorerChanged += 1;
           }
         });
+        let refreshedPublicAnnotations = false;
+        if (
+          explorerChanged > 0 &&
+          window &&
+          typeof window.refreshPublicReleaseAnnotations === "function"
+        ) {
+          try {
+            window.refreshPublicReleaseAnnotations();
+            refreshedPublicAnnotations = true;
+          } catch (_e) {}
+        }
         const applyFiltersFn =
           typeof applyFilters === "function"
             ? applyFilters
@@ -247,6 +258,9 @@
           try {
             applyFiltersFn();
           } catch (_e) {}
+        }
+        if (refreshedPublicAnnotations) {
+          root._biocirvRefreshedPubRelInOverlay = true;
         }
       }
 
@@ -448,6 +462,19 @@
         } else {
           badgeEl.classList.add("hidden");
         }
+      }
+
+      if (
+        !(root && root._biocirvRefreshedPubRelInOverlay) &&
+        window &&
+        typeof window.refreshPublicReleaseAnnotations === "function"
+      ) {
+        try {
+          window.refreshPublicReleaseAnnotations();
+        } catch (_e) {}
+      }
+      if (root && root._biocirvRefreshedPubRelInOverlay) {
+        delete root._biocirvRefreshedPubRelInOverlay;
       }
 
       const renderFn =

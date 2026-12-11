@@ -577,6 +577,31 @@
         if (pageState && pageState.resource) {
           return [pageState.resource];
         }
+        const statusSelEl = doc.getElementById("filter-status");
+        const latestBundle = resolveActivePayload();
+        if (
+          statusSelEl &&
+          statusSelEl.value === "biocirv_public" &&
+          latestBundle &&
+          latestBundle.public_release &&
+          Array.isArray(latestBundle.public_release.allowed_resources)
+        ) {
+          const allowSet = new Set(
+            latestBundle.public_release.allowed_resources.map((x) =>
+              String(x || "")
+                .trim()
+                .toLowerCase(),
+            ),
+          );
+          const pubMatches = activeResourcesList.filter((r) =>
+            allowSet.has(
+              String(r || "")
+                .trim()
+                .toLowerCase(),
+            ),
+          );
+          if (pubMatches.length > 0) return pubMatches;
+        }
         return activeResourcesList.slice();
       }
 
@@ -697,6 +722,10 @@
           window && window.__BIOCIRV_ACTIVE_SUPPRESS_TRACE__ !== undefined
             ? Boolean(window.__BIOCIRV_ACTIVE_SUPPRESS_TRACE__)
             : true;
+        const statusSelEl = doc.getElementById("filter-status");
+        const publicReleaseOnly = Boolean(
+          statusSelEl && statusSelEl.value === "biocirv_public",
+        );
         return {
           prepared_samples: ps,
           field_samples: fs,
@@ -708,6 +737,7 @@
           to_date: toDateVal,
           exclude_high_rsd: excludeHighRsd,
           suppress_trace: suppressTraceVal,
+          public_release_only: publicReleaseOnly,
         };
       }
 

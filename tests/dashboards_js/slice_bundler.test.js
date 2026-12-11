@@ -16,6 +16,7 @@ const CORE_JS_ORDER = [
   "js/core/domain_defs.js",
   "js/core/date_and_filters.js",
   "js/core/replicate_keys.js",
+  "js/core/public_release_filter.js",
   "js/core/qc_client.js",
   "js/core/slice_bundler.js",
   "js/components/live_qc_overlay.js",
@@ -1249,5 +1250,227 @@ describe("BioCirV slice_bundler leak-free slicing, dual-mode injection, and asse
       globalThis.URL = origURL;
       globalThis.fetch = origFetch;
     }
+  });
+
+  it("client-side slice preserves jaguar/icp27kh public_release exclusions only when present in slice", () => {
+    const publicReleaseFilter = require(
+      path.join(STATIC_ROOT, "js/core/public_release_filter.js"),
+    );
+    const baseBundle = {
+      generated_utc: "2026-04-01T00:00:00Z",
+      excluded_resources: [],
+      excluded_providers: [],
+      public_release: {
+        schema: "biocirv_public",
+        views: ["mv_analytical_summary", "mv_resources", "mv_parameters"],
+        allowed_analysis_types: ["proximate", "compositional", "icp"],
+        allowed_resources: ["almond hulls", "walnut shells"],
+        excluded_resources: ["sargassum"],
+        excluded_providers: ["jaguar"],
+        excluded_experiments: ["icp27kh"],
+        icp_max_ppm: 500000,
+        proximate_sum_min: 95,
+        proximate_sum_max: 105,
+        compositional_sum_min: 40,
+        compositional_sum_max: 105,
+        max_replicate_rsd_percent: 20,
+        rsd_zero_mean_epsilon: 1e-12,
+        rsd_trace_floor_ppm: 100,
+        rsd_ppm_units: ["ppm"],
+        proximate_root_parameters: ["moisture", "total solids"],
+        proximate_furnace_parameters: [
+          "ash",
+          "ash solids",
+          "volatile solids",
+          "fixed carbon",
+        ],
+        compositional_glucan_parameters: ["glucan", "glucose"],
+        compositional_xylan_parameters: ["xylan", "xylose"],
+      },
+      str_cols: [
+        "resource_name",
+        "field_sample",
+        "prepared_sample",
+        "domain",
+        "parameter",
+        "unit",
+        "method",
+        "qc_status",
+        "analyst",
+        "provider",
+        "experiment",
+        "geoid",
+        "note",
+        "reactor_type",
+      ],
+      dicts: {
+        resource_name: ["walnut shells", "almond hulls"],
+        field_sample: ["WS-FS-1", "AH-FS-1"],
+        prepared_sample: ["WS-PS-1", "AH-PS-1"],
+        domain: ["icp", "proximate"],
+        parameter: ["Fe", "moisture"],
+        unit: ["ppm", "%"],
+        method: ["M1"],
+        qc_status: ["pass"],
+        analyst: ["a@lbl.gov"],
+        provider: ["capstan", "jaguar"],
+        experiment: ["EXP-OK", "icp27kh"],
+        geoid: ["06113"],
+        note: [""],
+        reactor_type: [""],
+      },
+      rows: [
+        [
+          "WS-OK",
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          120.0,
+          "2025-10-01",
+          null,
+        ],
+        [
+          "WS-JAG",
+          0,
+          0,
+          0,
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          0,
+          1,
+          10.0,
+          "2025-10-01",
+          null,
+        ],
+        [
+          "WS-ICP27",
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          0,
+          0,
+          0,
+          1,
+          140.0,
+          "2025-10-01",
+          null,
+        ],
+        [
+          "AH-OK",
+          1,
+          1,
+          1,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          1,
+          110.0,
+          "2025-10-01",
+          null,
+        ],
+      ],
+      resources: [{ name: "walnut shells" }, { name: "almond hulls" }],
+      field_samples: [
+        { name: "WS-FS-1", resource_name: "walnut shells" },
+        { name: "AH-FS-1", resource_name: "almond hulls" },
+      ],
+      prepared_samples: [
+        {
+          name: "WS-PS-1",
+          resource_name: "walnut shells",
+          field_sample_name: "WS-FS-1",
+        },
+        {
+          name: "AH-PS-1",
+          resource_name: "almond hulls",
+          field_sample_name: "AH-FS-1",
+        },
+      ],
+      insights: { resources: {} },
+    };
+
+    const wsSlice = sliceBundler.buildClientSideSlicedBundle(
+      baseBundle,
+      ["walnut shells"],
+      ["pass"],
+      true,
+      ["explorer"],
+    );
+    assert.deepEqual(wsSlice.public_release.allowed_resources, [
+      "walnut shells",
+    ]);
+    assert.deepEqual(wsSlice.public_release.excluded_providers, ["jaguar"]);
+    assert.deepEqual(wsSlice.public_release.excluded_experiments, ["icp27kh"]);
+    assert.deepEqual(wsSlice.public_release.excluded_resources, []);
+
+    const decodedWs = wsSlice.rows.map((r) => {
+      const obj = { record_id: r[0], value: r[wsSlice.str_cols.length + 2] };
+      wsSlice.str_cols.forEach((c, i) => {
+        obj[c] = wsSlice.dicts[c][r[i + 1]];
+      });
+      return obj;
+    });
+    publicReleaseFilter.annotatePublicReleaseRows(
+      decodedWs,
+      wsSlice.public_release,
+    );
+    const byId = Object.fromEntries(
+      decodedWs.map((r) => [r.record_id, r.in_biocirv_public]),
+    );
+    assert.equal(byId["WS-OK"], true);
+    assert.equal(byId["WS-JAG"], false);
+    assert.equal(byId["WS-ICP27"], false);
+
+    // Almond hulls slice has NO jaguar / icp27kh rows -> excluded_* must be empty (zero leak)
+    const ahSlice = sliceBundler.buildClientSideSlicedBundle(
+      baseBundle,
+      ["almond hulls"],
+      ["pass"],
+      true,
+      ["explorer"],
+    );
+    assert.deepEqual(ahSlice.public_release.allowed_resources, [
+      "almond hulls",
+    ]);
+    assert.deepEqual(ahSlice.public_release.excluded_providers, []);
+    assert.deepEqual(ahSlice.public_release.excluded_experiments, []);
+    assert.ok(!JSON.stringify(ahSlice).toLowerCase().includes("icp27kh"));
+    assert.ok(!JSON.stringify(ahSlice).toLowerCase().includes("jaguar"));
   });
 });

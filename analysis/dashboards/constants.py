@@ -7,7 +7,9 @@ symbol normalization, and statistical QC / trace-abundance screening thresholds.
 
 from __future__ import annotations
 
-from typing import TypedDict
+from collections.abc import Iterable
+import warnings
+from typing import Any, TypedDict
 
 
 class DomainDef(TypedDict):
@@ -319,3 +321,182 @@ DIXON_MIN_RSD_PCT: float = 10.0
 HIGH_RSD_THRESHOLD_PCT: float = 20.0
 PROXIMATE_CLOSURE_MIN_PCT: float = 95.0
 PROXIMATE_CLOSURE_MAX_PCT: float = 105.0
+
+BIOCIRV_PUBLIC_ZENODO_CONCEPT_DOI: str = "10.5281/zenodo.25077528"
+
+
+def get_public_release_config() -> dict[str, Any]:
+    """Return the canonical Stage 1 `biocirv_public` release filter specification.
+
+    Imports directly from `ca_biositing.datamodels.biocirv_public_views` and
+    `ca_biositing.datamodels.data_portal_views.common` so the dashboard filter
+    stays in lockstep with the 3 materialized views (`mv_analytical_summary`,
+    `mv_resources`, `mv_parameters`) and the Zenodo Living Analytical Dataset.
+    """
+    try:
+        from ca_biositing.datamodels.biocirv_public_views import (
+            BIOCIRV_PUBLIC_ALLOWED_ANALYSIS_TYPES,
+            BIOCIRV_PUBLIC_ALLOWED_RESOURCES,
+            BIOCIRV_PUBLIC_SCHEMA,
+            BIOCIRV_PUBLIC_VIEW_NAMES,
+        )
+        from ca_biositing.datamodels.data_portal_views.common import (
+            COMPOSITIONAL_GLUCAN_PARAMETERS,
+            COMPOSITIONAL_SUM_MAX,
+            COMPOSITIONAL_SUM_MIN,
+            COMPOSITIONAL_XYLAN_PARAMETERS,
+            EXCLUDED_EXPERIMENTS,
+            EXCLUDED_PROVIDERS,
+            EXCLUDED_RESOURCES,
+            ICP_MAX_PPM,
+            MAX_REPLICATE_RSD_PERCENT,
+            PROXIMATE_FURNACE_PARAMETERS,
+            PROXIMATE_ROOT_PARAMETERS,
+            PROXIMATE_SUM_MAX,
+            PROXIMATE_SUM_MIN,
+            RSD_PPM_UNITS,
+            RSD_TRACE_FLOOR_PPM,
+            RSD_ZERO_MEAN_EPSILON,
+        )
+    except ImportError as exc:
+        warnings.warn(
+            f"ca_biositing.datamodels unavailable ({exc}); falling back to built-in Stage 1 biocirv_public defaults.",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        BIOCIRV_PUBLIC_SCHEMA = "biocirv_public"
+        BIOCIRV_PUBLIC_VIEW_NAMES = (
+            "mv_analytical_summary",
+            "mv_resources",
+            "mv_parameters",
+        )
+        BIOCIRV_PUBLIC_ALLOWED_ANALYSIS_TYPES = ("proximate", "compositional", "icp")
+        BIOCIRV_PUBLIC_ALLOWED_RESOURCES = (
+            "almond shells",
+            "almond hulls",
+            "almond branches",
+            "grape pomace",
+            "grape stem",
+            "walnut shells",
+            "walnut tree sticks",
+        )
+        EXCLUDED_RESOURCES = [
+            "sargassum",
+            "#n/a",
+            "n/a",
+            "",
+            "lab media",
+            "alfalfa",
+            "almond hulls and shells mix",
+            "almond shells and hulls mix",
+            "almond woodchips",
+        ]
+        EXCLUDED_PROVIDERS = ["jaguar"]
+        EXCLUDED_EXPERIMENTS = ["icp27kh"]
+        ICP_MAX_PPM = 500_000
+        PROXIMATE_SUM_MIN, PROXIMATE_SUM_MAX = 95, 105
+        COMPOSITIONAL_SUM_MIN, COMPOSITIONAL_SUM_MAX = 40, 105
+        MAX_REPLICATE_RSD_PERCENT = 20.0
+        RSD_ZERO_MEAN_EPSILON = 1e-12
+        RSD_TRACE_FLOOR_PPM = 100.0
+        RSD_PPM_UNITS = ("ppm", "mg/kg", "ug/g", "µg/g")
+        PROXIMATE_ROOT_PARAMETERS = ("moisture", "total solids")
+        PROXIMATE_FURNACE_PARAMETERS = (
+            "ash",
+            "ash solids",
+            "volatile solids",
+            "fixed carbon",
+        )
+        COMPOSITIONAL_GLUCAN_PARAMETERS = ("glucan", "glucose")
+        COMPOSITIONAL_XYLAN_PARAMETERS = ("xylan", "xylose")
+
+    return {
+        "schema": str(BIOCIRV_PUBLIC_SCHEMA),
+        "views": [str(v) for v in BIOCIRV_PUBLIC_VIEW_NAMES],
+        "allowed_analysis_types": [
+            str(t).strip().lower() for t in BIOCIRV_PUBLIC_ALLOWED_ANALYSIS_TYPES
+        ],
+        "allowed_resources": [
+            str(r).strip().lower() for r in BIOCIRV_PUBLIC_ALLOWED_RESOURCES
+        ],
+        "excluded_resources": sorted(
+            {str(r).strip().lower() for r in EXCLUDED_RESOURCES}
+        ),
+        "excluded_providers": sorted(
+            {str(p).strip().lower() for p in EXCLUDED_PROVIDERS}
+        ),
+        "excluded_experiments": sorted(
+            {str(e).strip().lower() for e in EXCLUDED_EXPERIMENTS}
+        ),
+        "icp_max_ppm": float(ICP_MAX_PPM),
+        "proximate_sum_min": float(PROXIMATE_SUM_MIN),
+        "proximate_sum_max": float(PROXIMATE_SUM_MAX),
+        "compositional_sum_min": float(COMPOSITIONAL_SUM_MIN),
+        "compositional_sum_max": float(COMPOSITIONAL_SUM_MAX),
+        "max_replicate_rsd_percent": float(MAX_REPLICATE_RSD_PERCENT),
+        "rsd_zero_mean_epsilon": float(RSD_ZERO_MEAN_EPSILON),
+        "rsd_trace_floor_ppm": float(RSD_TRACE_FLOOR_PPM),
+        "rsd_ppm_units": [str(u).strip().lower() for u in RSD_PPM_UNITS],
+        "proximate_root_parameters": [
+            str(p).strip().lower() for p in PROXIMATE_ROOT_PARAMETERS
+        ],
+        "proximate_furnace_parameters": [
+            str(p).strip().lower() for p in PROXIMATE_FURNACE_PARAMETERS
+        ],
+        "compositional_glucan_parameters": [
+            str(p).strip().lower() for p in COMPOSITIONAL_GLUCAN_PARAMETERS
+        ],
+        "compositional_xylan_parameters": [
+            str(p).strip().lower() for p in COMPOSITIONAL_XYLAN_PARAMETERS
+        ],
+        "zenodo_concept_doi": BIOCIRV_PUBLIC_ZENODO_CONCEPT_DOI,
+    }
+
+
+def scope_public_release_config_for_slice(
+    cfg: dict[str, Any],
+    surviving_resources: Iterable[str] | None,
+    surviving_providers: Iterable[str] | None = None,
+    surviving_experiments: Iterable[str] | None = None,
+) -> dict[str, Any]:
+    """Scope `public_release` metadata to surviving slice entities without leaking others.
+
+    - `allowed_resources` is intersected with `surviving_resources`.
+    - `excluded_resources` is cleared (the allowlist already blocks non-release resources).
+    - `excluded_providers` and `excluded_experiments` retain ONLY rules matching providers
+      or experiments already present in the sliced rows — preventing both data leakage of
+      absent internal names and false-positive `in_biocirv_public` marks on `jaguar` /
+      `icp27kh` rows inside a released-resource slice.
+    """
+    scoped = dict(cfg)
+    if surviving_resources is not None:
+        keep = {str(r).strip().lower() for r in surviving_resources if str(r).strip()}
+        scoped["allowed_resources"] = [
+            r
+            for r in (cfg.get("allowed_resources") or [])
+            if str(r).strip().lower() in keep
+        ]
+    scoped["excluded_resources"] = []
+    if surviving_providers is not None:
+        keep_prov = {
+            str(p).strip().lower() for p in surviving_providers if str(p).strip()
+        }
+        scoped["excluded_providers"] = [
+            p
+            for p in (cfg.get("excluded_providers") or [])
+            if str(p).strip().lower() in keep_prov
+        ]
+    else:
+        scoped["excluded_providers"] = []
+    if surviving_experiments is not None:
+        keep_exp = {
+            str(e).strip().lower() for e in surviving_experiments if str(e).strip()
+        }
+        scoped["excluded_experiments"] = [
+            ex
+            for ex in (cfg.get("excluded_experiments") or [])
+            if str(ex).strip().lower() in keep_exp
+        ]
+    else:
+        scoped["excluded_experiments"] = []
+    return scoped

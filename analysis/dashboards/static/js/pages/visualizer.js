@@ -369,6 +369,7 @@ function matchesStatusFilter(r, status) {
   if (!status || status === "ALL") return true;
   if (status === "Portal Compliant")
     return r.data_status === "Portal Compliant";
+  if (status === "biocirv_public") return Boolean(r.in_biocirv_public);
   if (status === "Raw") return r.data_status === "Raw";
   if (status === "qc_pass" || status === "pass") return r.qc_status === "pass";
   if (status === "qc_fail" || status === "fail") return r.qc_status === "fail";
@@ -504,6 +505,9 @@ let exportRows = [];
 let activeSeriesMap = {};
 let activeCompareDimension = "method";
 let hideHighRsd = false;
+let publicReleaseOnly = false;
+let PUBLIC_RELEASE_CONFIG = null;
+let PUBLIC_RELEASE_SUMMARY = { includedCount: 0, byDomain: {}, byResource: {} };
 let highRsdGroupMap = new Map();
 const state = { zoomBounds: null };
 window.state = state;
@@ -531,6 +535,125 @@ function drawHighRsdHalo(ctx, x, y, radius) {
   ctx.arc(x, y, radius + 3.2, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
+}
+
+function getPublicReleaseAllowedDomains() {
+  const cfg = PUBLIC_RELEASE_CONFIG;
+  if (
+    cfg &&
+    Array.isArray(cfg.allowed_analysis_types) &&
+    cfg.allowed_analysis_types.length
+  ) {
+    return cfg.allowed_analysis_types.map((t) =>
+      String(t || "")
+        .trim()
+        .toLowerCase(),
+    );
+  }
+  return ["proximate", "compositional", "icp"];
+}
+
+function refreshPublicReleaseAnnotations() {
+  const evaluator =
+    (typeof window !== "undefined" &&
+      window.BioCirv &&
+      window.BioCirv.publicReleaseFilter &&
+      window.BioCirv.publicReleaseFilter.annotatePublicReleaseRows) ||
+    (typeof annotatePublicReleaseRows === "function"
+      ? annotatePublicReleaseRows
+      : null);
+  if (typeof evaluator === "function") {
+    PUBLIC_RELEASE_SUMMARY = evaluator(ALL_ROWS, PUBLIC_RELEASE_CONFIG);
+  } else {
+    PUBLIC_RELEASE_SUMMARY = {
+      includedCount: 0,
+      byDomain: {},
+      byResource: {},
+    };
+  }
+}
+
+function syncPublicReleaseParameterCoalescing(enabled) {
+  const coalesce = Boolean(enabled);
+  let changed = false;
+  ALL_ROWS.forEach((r) => {
+    if (r.raw_parameter == null) r.raw_parameter = r.parameter;
+    const rawLower = String(r.raw_parameter || "")
+      .trim()
+      .toLowerCase();
+    const targetParam =
+      coalesce &&
+      r.domain === "compositional" &&
+      (rawLower === "lignin+" || rawLower === "lignin +")
+        ? "lignin"
+        : r.raw_parameter;
+    if (r.parameter !== targetParam) {
+      r.parameter = targetParam;
+      r.analysis_param = targetParam;
+      changed = true;
+    }
+  });
+  if (coalesce && selectedFilters.params.size > 0) {
+    let remapped = false;
+    const nextParams = new Set();
+    selectedFilters.params.forEach((p) => {
+      const pLow = String(p || "")
+        .trim()
+        .toLowerCase();
+      if (pLow === "lignin+" || pLow === "lignin +") {
+        nextParams.add("lignin");
+        remapped = true;
+      } else {
+        nextParams.add(p);
+      }
+    });
+    if (remapped) {
+      selectedFilters.params.clear();
+      nextParams.forEach((p) => selectedFilters.params.add(p));
+    }
+  }
+  return changed;
+}
+
+function onFilterStatusChange(val) {
+  const nextVal = String(val || "qc_pass");
+  const statusSel = document.getElementById("filter-status");
+  if (statusSel && statusSel.value !== nextVal) {
+    statusSel.value = nextVal;
+  }
+  const wasPublicRelease = publicReleaseOnly;
+  publicReleaseOnly = nextVal === "biocirv_public";
+  syncPublicReleaseParameterCoalescing(publicReleaseOnly);
+  if (publicReleaseOnly) {
+    const allowedDomains = getPublicReleaseAllowedDomains();
+    if (!allowedDomains.includes(currentDomain)) {
+      const nextDomain =
+        allowedDomains.find(
+          (d) =>
+            PUBLIC_RELEASE_SUMMARY &&
+            PUBLIC_RELEASE_SUMMARY.byDomain &&
+            (PUBLIC_RELEASE_SUMMARY.byDomain[d] || 0) > 0,
+        ) ||
+        allowedDomains[0] ||
+        "proximate";
+      currentDomain = nextDomain;
+      selectedFilters.params.clear();
+      selectedFilters.methods.clear();
+      if (currentDomain === "icp") scaleMode = "log";
+      else scaleMode = "linear";
+      updateScaleButtons();
+    }
+  }
+  if (publicReleaseOnly || wasPublicRelease) {
+    renderDomainPills();
+    onResourceOrDomainChange(false, { push: true });
+  } else {
+    applyFilters({ push: true });
+  }
+}
+
+function togglePublicReleaseOnly(checked) {
+  onFilterStatusChange(checked ? "biocirv_public" : "qc_pass");
 }
 
 function toggleHideHighRsd(checked) {
@@ -737,6 +860,7 @@ function hydrateVisualizerDataset(incomingData) {
     ) {
       obj.parameter = formatElementSymbol(obj.parameter);
     }
+    obj.raw_parameter = obj.parameter;
 
     const portalCompliant =
       obj.qc_status === "pass" &&
@@ -788,6 +912,7 @@ function hydrateVisualizerDataset(incomingData) {
     delete PARAM_UNIT_MAP[k];
   });
   ALL_ROWS.forEach((r) => {
+    if (r.raw_unit === undefined) r.raw_unit = r.unit;
     r.canonical_unit = getCanonicalUnit(r.parameter, r.unit, r.domain);
     if (!r.unit || r.unit === "—" || r.unit === "N/A" || r.unit === "pc") {
       r.unit = r.canonical_unit;
@@ -797,6 +922,13 @@ function hydrateVisualizerDataset(incomingData) {
       PARAM_UNIT_MAP[key] = r.canonical_unit;
     }
   });
+  PUBLIC_RELEASE_CONFIG =
+    RAW_DATA &&
+    RAW_DATA.public_release &&
+    typeof RAW_DATA.public_release === "object"
+      ? RAW_DATA.public_release
+      : null;
+  refreshPublicReleaseAnnotations();
 
   Object.keys(RESOURCE_COUNTS).forEach((k) => {
     delete RESOURCE_COUNTS[k];
@@ -1608,6 +1740,10 @@ function checklistAction(key, action) {
 }
 
 function removeFilterChip(key, val) {
+  if (key === "public_release") {
+    togglePublicReleaseOnly(false);
+    return;
+  }
   selectedFilters[key].delete(val);
   autoUpdateCompareBy();
   if (key === "resources") {
@@ -1624,6 +1760,16 @@ function renderActiveChipsBar() {
   const chips = [];
   const domainObj = DOMAINS.find((d) => d.id === currentDomain) || DOMAINS[0];
   const methodPrefix = domainObj.methodLabel.replace(":", "");
+
+  if (publicReleaseOnly) {
+    chips.push({
+      key: "public_release",
+      val: "1",
+      label:
+        "Public Release: biocirv_public (Proximate \u00b7 Compositional \u00b7 ICP)",
+      colorCls: "border-emerald-500/60 bg-emerald-500/15 text-emerald-400",
+    });
+  }
 
   selectedFilters.resources.forEach((v) => {
     chips.push({
@@ -2009,9 +2155,21 @@ function initFromUrlParams() {
         : "text-xs px-2.5 py-1 rounded-md font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] transition-colors";
   });
 
+  const pubRelParam = String(
+    urlParams.get("public_release") || urlParams.get("release") || "",
+  )
+    .trim()
+    .toLowerCase();
   const initialStatus = urlParams.get("status") || urlParams.get("qc");
   const statusSel = document.getElementById("filter-status");
-  if (initialStatus && statusSel) {
+  if (
+    pubRelParam === "1" ||
+    pubRelParam === "true" ||
+    pubRelParam === "biocirv_public"
+  ) {
+    if (statusSel) statusSel.value = "biocirv_public";
+    publicReleaseOnly = true;
+  } else if (initialStatus && statusSel) {
     const sLower = initialStatus.trim().toLowerCase();
     if (sLower === "all") statusSel.value = "ALL";
     else if (sLower === "pass" || sLower === "qc_pass")
@@ -2022,10 +2180,21 @@ function initFromUrlParams() {
       statusSel.value = "qc_provisional";
     else if (sLower === "portal" || sLower === "portal compliant")
       statusSel.value = "Portal Compliant";
+    else if (sLower === "biocirv_public" || sLower === "public_release")
+      statusSel.value = "biocirv_public";
     else if (sLower === "raw") statusSel.value = "Raw";
+    publicReleaseOnly = statusSel.value === "biocirv_public";
   } else if (statusSel) {
     statusSel.value = "qc_pass";
+    publicReleaseOnly = false;
   }
+  if (publicReleaseOnly) {
+    const allowedDomains = getPublicReleaseAllowedDomains();
+    if (!allowedDomains.includes(currentDomain)) {
+      currentDomain = allowedDomains[0] || "proximate";
+    }
+  }
+  syncPublicReleaseParameterCoalescing(publicReleaseOnly);
 }
 
 function stepResource(delta) {
@@ -2123,6 +2292,7 @@ function renderDomainPills() {
     totalDomainCounts[d.id] = 0;
   });
   ALL_ROWS.forEach((r) => {
+    if (publicReleaseOnly && !r.in_biocirv_public) return;
     if (!matchesStatusFilter(r, status)) return;
     if (
       hasDateFilter &&
@@ -2135,6 +2305,7 @@ function renderDomainPills() {
     }
   });
 
+  const allowedPublicDomains = new Set(getPublicReleaseAllowedDomains());
   const bar = document.getElementById("domain-pill-bar");
   bar.innerHTML = DOMAINS.map((d) => {
     const active = d.id === currentDomain;
@@ -2142,9 +2313,11 @@ function renderDomainPills() {
     const totCnt = totalDomainCounts[d.id] || 0;
     const countBadge =
       hasResFilter && selCnt !== totCnt ? `${selCnt} / ${totCnt}` : `${selCnt}`;
+    const dimUnreleased =
+      publicReleaseOnly && !allowedPublicDomains.has(d.id) ? " opacity-45" : "";
     const cls = active
       ? "px-2.5 py-1 rounded-md font-semibold bg-[#00B5E2] text-slate-950 transition-colors"
-      : "px-2 py-1 rounded-md font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] bg-[var(--background)] border border-[var(--border)] transition-colors";
+      : `px-2 py-1 rounded-md font-medium text-[var(--muted-foreground)] hover:text-[var(--foreground)] bg-[var(--background)] border border-[var(--border)] transition-colors${dimUnreleased}`;
     return `<button type="button" onclick="setDomain('${d.id}')" class="${cls}">${d.label} <span class="opacity-80 font-mono">(${countBadge})</span></button>`;
   }).join("");
 }
@@ -2154,7 +2327,8 @@ function renderEmptySliceBanner() {
   if (!bannerEl) return;
   const domainObj = DOMAINS.find((d) => d.id === currentDomain) || DOMAINS[0];
   const totalInDomain = ALL_ROWS.filter(
-    (r) => r.domain === currentDomain,
+    (r) =>
+      r.domain === currentDomain && (!publicReleaseOnly || r.in_biocirv_public),
   ).length;
 
   if (
@@ -2265,6 +2439,7 @@ function onResourceOrDomainChange(
   // Update Resource checklist catalog with domain-specific and total counts, sorted so resources with data in currentDomain appear first
   const domainResCounts = {};
   ALL_ROWS.forEach((r) => {
+    if (publicReleaseOnly && !r.in_biocirv_public) return;
     if (
       hasDateFilter &&
       !recordMatchesDateFilter(r, dateTypeVal, fromDateVal, toDateVal)
@@ -2298,6 +2473,7 @@ function onResourceOrDomainChange(
   // If selected resources have 0 rows in currentDomain, still populate parameter & method catalogs from currentDomain so user can inspect available parameters
   const matchingDomainRows = ALL_ROWS.filter((r) => {
     if (r.domain !== currentDomain) return false;
+    if (publicReleaseOnly && !r.in_biocirv_public) return false;
     if (hasResFilter && !selectedFilters.resources.has(r.resource_name))
       return false;
     if (
@@ -2313,6 +2489,7 @@ function onResourceOrDomainChange(
       : ALL_ROWS.filter(
           (r) =>
             r.domain === currentDomain &&
+            (!publicReleaseOnly || r.in_biocirv_public) &&
             (!hasDateFilter ||
               recordMatchesDateFilter(r, dateTypeVal, fromDateVal, toDateVal)),
         );
@@ -2493,20 +2670,30 @@ function applyFilters(opts = { push: false }) {
   const compliantCnt = baseDomainRows.filter(
     (r) => r.data_status === "Portal Compliant",
   ).length;
+  const publicRelCnt = baseDomainRows.filter((r) => r.in_biocirv_public).length;
   const rawCnt = baseDomainRows.length - compliantCnt;
   const qcPassCnt = baseDomainRows.filter((r) => r.qc_status === "pass").length;
   const qcFailCnt = baseDomainRows.filter((r) => r.qc_status === "fail").length;
   const qcProvCnt = baseDomainRows.length - qcPassCnt - qcFailCnt;
   const statusSel = document.getElementById("filter-status");
-  statusSel.options[0].textContent = `All Statuses & QC (${baseDomainRows.length})`;
-  statusSel.options[1].textContent = `Portal Compliant (${compliantCnt})`;
-  statusSel.options[2].textContent = `Raw / Portal Excluded (${rawCnt})`;
-  statusSel.options[3].textContent = `qc_pass: pass (${qcPassCnt})`;
-  statusSel.options[4].textContent = `qc_pass: fail (${qcFailCnt})`;
-  statusSel.options[5].textContent = `qc_pass: provisional/unknown (${qcProvCnt})`;
+  const statusLabels = [
+    `All Statuses & QC (${baseDomainRows.length})`,
+    `Portal Compliant (${compliantCnt})`,
+    `Public Release (biocirv_public) (${publicRelCnt})`,
+    `Raw / Portal Excluded (${rawCnt})`,
+    `qc_pass: pass (${qcPassCnt})`,
+    `qc_pass: fail (${qcFailCnt})`,
+    `qc_pass: provisional/unknown (${qcProvCnt})`,
+  ];
+  statusLabels.forEach((lbl, idx) => {
+    if (statusSel && statusSel.options && statusSel.options[idx]) {
+      statusSel.options[idx].textContent = lbl;
+    }
+  });
 
   let candidateRows = ALL_ROWS.filter((r) => {
     if (r.domain !== currentDomain) return false;
+    if (publicReleaseOnly && !r.in_biocirv_public) return false;
     if (!matchesStatusFilter(r, status)) return false;
     if (hasRes && !selectedFilters.resources.has(r.resource_name)) return false;
     if (hasSam && !selectedFilters.samples.has(r.prepared_sample_name))
@@ -2741,6 +2928,8 @@ function resetFilters() {
   state.zoomBounds = null;
   explorerFlagType = "all";
   hideHighRsd = false;
+  publicReleaseOnly = false;
+  syncPublicReleaseParameterCoalescing(false);
   explorerSearchQuery = "";
   explorerBlindMode = false;
   suppressTraceFlags = true;
@@ -6747,6 +6936,9 @@ async function exportExplorerTrayToWorkbench() {
 
 if (typeof window !== "undefined") {
   window.applyFilters = applyFilters;
+  window.onFilterStatusChange = onFilterStatusChange;
+  window.togglePublicReleaseOnly = togglePublicReleaseOnly;
+  window.refreshPublicReleaseAnnotations = refreshPublicReleaseAnnotations;
   try {
     Object.defineProperty(window, "lastScreenedGroups", {
       get: () => lastScreenedGroups,

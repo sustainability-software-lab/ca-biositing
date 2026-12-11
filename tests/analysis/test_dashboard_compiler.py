@@ -697,7 +697,7 @@ def test_shared_modals_partials_and_shared_core_js_css_helpers() -> None:
     assert "css/shell.css" in core_css
     assert ".hidden" in core_css
 
-    assert len(DEFAULT_CORE_JS_FILES) == 11
+    assert len(DEFAULT_CORE_JS_FILES) == 12
     core_js = get_shared_core_js()
     banner_positions = [
         core_js.index(f"/* === BioCirV Static Source: {rel} === */")

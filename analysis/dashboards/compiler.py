@@ -55,6 +55,7 @@ DEFAULT_CORE_JS_FILES: tuple[str, ...] = (
     "js/core/domain_defs.js",
     "js/core/date_and_filters.js",
     "js/core/replicate_keys.js",
+    "js/core/public_release_filter.js",
     "js/core/qc_client.js",
     "js/core/slice_bundler.js",
     "js/components/live_qc_overlay.js",

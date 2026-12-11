@@ -81,6 +81,23 @@
         return { from: f || "", to: t || "", hasFilter: Boolean(f || t) };
       };
 
+    var pubReleaseMod =
+      root && root.evaluatePublicReleaseMembership
+        ? root
+        : (function () {
+            if (typeof require === "function") {
+              try {
+                return require("./public_release_filter.js");
+              } catch (_e) {
+                return {};
+              }
+            }
+            return {};
+          })();
+
+    var evaluatePublicReleaseFn =
+      pubReleaseMod.evaluatePublicReleaseMembership || null;
+
     var fallbackNormalizeReplicateGroupKey =
       repKeysMod.normalizeReplicateGroupKey || null;
 
@@ -375,7 +392,71 @@
         );
       };
 
+      let publicReleaseRowSet = null;
+      const evalPubRel =
+        (window &&
+          typeof window.evaluatePublicReleaseMembership === "function" &&
+          window.evaluatePublicReleaseMembership) ||
+        (typeof evaluatePublicReleaseFn !== "undefined"
+          ? evaluatePublicReleaseFn
+          : null);
+      if (
+        (ef.public_release_only || ef.publicReleaseOnly) &&
+        typeof evalPubRel === "function"
+      ) {
+        const atIdxPr = strCols.indexOf("analysis_type") + 1;
+        const provIdxPr = strCols.indexOf("provider") + 1;
+        const expIdxPr = strCols.indexOf("experiment") + 1;
+        const valIdxPr = strCols.length + 2;
+        const decodedForPubRel = (baseBundle.rows || []).map((r) => ({
+          resource_name:
+            resColIdx > 0
+              ? String((origDicts.resource_name || [])[r[resColIdx]] || "")
+              : "",
+          analysis_type:
+            atIdxPr > 0
+              ? String((origDicts.analysis_type || [])[r[atIdxPr]] || "")
+              : "",
+          prepared_sample:
+            psColIdx > 0
+              ? String((origDicts.prepared_sample || [])[r[psColIdx]] || "")
+              : "",
+          provider:
+            provIdxPr > 0
+              ? String((origDicts.provider || [])[r[provIdxPr]] || "")
+              : "",
+          experiment:
+            expIdxPr > 0
+              ? String((origDicts.experiment || [])[r[expIdxPr]] || "")
+              : "",
+          qc_status:
+            qcColIdx > 0
+              ? String((origDicts.qc_status || [])[r[qcColIdx]] || "")
+              : "",
+          parameter:
+            paramColIdx > 0
+              ? String((origDicts.parameter || [])[r[paramColIdx]] || "")
+              : "",
+          unit:
+            unitColIdx > 0
+              ? String((origDicts.unit || [])[r[unitColIdx]] || "")
+              : "",
+          value: r.length > valIdxPr ? r[valIdxPr] : null,
+        }));
+        const pubEval = evalPubRel(
+          decodedForPubRel,
+          baseBundle.public_release || null,
+        );
+        publicReleaseRowSet = new Set();
+        (baseBundle.rows || []).forEach((rowRef, rIdx) => {
+          if (pubEval && pubEval.includedIndices.has(rIdx)) {
+            publicReleaseRowSet.add(rowRef);
+          }
+        });
+      }
+
       let filteredRows = (baseBundle.rows || []).filter((r) => {
+        if (publicReleaseRowSet && !publicReleaseRowSet.has(r)) return false;
         if (resColIdx > 0 && !matchingResIdx.has(r[resColIdx])) return false;
         if (qcColIdx > 0 && !matchingQcIdx.has(r[qcColIdx])) return false;
         if (
@@ -769,7 +850,75 @@
               String(n).trim().toLowerCase(),
             );
 
-      return {
+      let scopedPublicRelease = null;
+      if (
+        baseBundle.public_release &&
+        typeof baseBundle.public_release === "object"
+      ) {
+        const rawPr = baseBundle.public_release;
+        const keepResSet = new Set(
+          finalResList.map((r) =>
+            String(r || "")
+              .trim()
+              .toLowerCase(),
+          ),
+        );
+        const allowedSliceRes = Array.isArray(rawPr.allowed_resources)
+          ? rawPr.allowed_resources.filter((r) =>
+              keepResSet.has(
+                String(r || "")
+                  .trim()
+                  .toLowerCase(),
+              ),
+            )
+          : [];
+        const keepProvSet = new Set(
+          (newDicts.provider || [])
+            .map((p) =>
+              String(p || "")
+                .trim()
+                .toLowerCase(),
+            )
+            .filter(Boolean),
+        );
+        const keepExpSet = new Set(
+          (newDicts.experiment || [])
+            .map((e) =>
+              String(e || "")
+                .trim()
+                .toLowerCase(),
+            )
+            .filter(Boolean),
+        );
+        const scopedExcludedProviders = Array.isArray(rawPr.excluded_providers)
+          ? rawPr.excluded_providers.filter((p) =>
+              keepProvSet.has(
+                String(p || "")
+                  .trim()
+                  .toLowerCase(),
+              ),
+            )
+          : [];
+        const scopedExcludedExperiments = Array.isArray(
+          rawPr.excluded_experiments,
+        )
+          ? rawPr.excluded_experiments.filter((ex) =>
+              keepExpSet.has(
+                String(ex || "")
+                  .trim()
+                  .toLowerCase(),
+              ),
+            )
+          : [];
+        scopedPublicRelease = Object.assign({}, rawPr, {
+          allowed_resources: allowedSliceRes,
+          excluded_resources: [],
+          excluded_providers: scopedExcludedProviders,
+          excluded_experiments: scopedExcludedExperiments,
+        });
+      }
+
+      const slicedPayload = {
         generated_utc: baseBundle.generated_utc || "",
         excluded_resources: excludedResources,
         excluded_providers: excludedProviders,
@@ -803,6 +952,10 @@
         catalog_medians: baseBundle.catalog_medians || {},
         insights: filteredInsights,
       };
+      if (scopedPublicRelease) {
+        slicedPayload.public_release = scopedPublicRelease;
+      }
+      return slicedPayload;
     }
     window.buildClientSideSlicedBundle = buildClientSideSlicedBundle;
 
