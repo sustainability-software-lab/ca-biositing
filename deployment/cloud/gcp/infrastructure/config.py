@@ -1,6 +1,7 @@
 """Stack configuration and project constants."""
 
 import os
+from urllib.parse import urlsplit
 
 from pulumi import automation as auto
 
@@ -63,6 +64,8 @@ SECRET_GOOGLE_MAPS_API_KEY = f"biocirv-{STACK_NAME}-google-maps-api-key"
 SECRET_PORTAL_JWT_KEY = f"biocirv-{STACK_NAME}-portal-jwt-secret-key"
 SECRET_MCP_GOOGLE_CLIENT_ID = f"biocirv-{STACK_NAME}-mcp-google-client-id"
 SECRET_MCP_GOOGLE_CLIENT_SECRET = f"biocirv-{STACK_NAME}-mcp-google-client-secret"
+SECRET_WORKOS_API_KEY = f"biocirv-{STACK_NAME}-workos-api-key"
+SECRET_WORKOS_CLIENT_ID = f"biocirv-{STACK_NAME}-workos-client-id"
 
 # Service account IDs (GCP limit: 30 chars)
 # "production" is abbreviated to "prod" to stay within the limit.
@@ -94,6 +97,39 @@ ADMIN_EMAIL = os.environ.get("ADMIN_EMAIL", "").strip()
 # MCP Google OAuth secrets are created without versions; mount them only once populated
 MCP_GOOGLE_OAUTH_CONFIGURED = (
     os.environ.get("MCP_GOOGLE_OAUTH_CONFIGURED", "").lower() == "true"
+)
+# WorkOS secrets are created without versions; mount them only once populated
+WORKOS_CONFIGURED = os.environ.get("WORKOS_CONFIGURED", "").lower() == "true"
+
+
+def validate_authkit_domain(domain: str) -> str:
+    """Return domain if it is a bare https origin; it is compared exactly as the OAuth issuer."""
+    parsed = urlsplit(domain)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+        or parsed.username
+        or parsed.password
+    ):
+        raise ValueError(
+            f"AUTHKIT_DOMAIN must be a bare https origin such as "
+            f"https://<slug>.authkit.app, got {domain!r}"
+        )
+    return domain
+
+
+# WorkOS AuthKit domain per stack (WorkOS dashboard → Domains). None until that
+# stack's WorkOS environment exists; record it here as part of the runbook.
+AUTHKIT_DOMAINS: dict[str, str | None] = {
+    "production": None,
+    "staging": None,
+}
+_authkit_domain = AUTHKIT_DOMAINS[STACK_NAME]
+AUTHKIT_DOMAIN: str | None = (
+    validate_authkit_domain(_authkit_domain) if _authkit_domain else None
 )
 
 # Container images — override with env vars to use digest/commit-based tags

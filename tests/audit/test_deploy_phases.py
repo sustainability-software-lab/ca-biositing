@@ -103,3 +103,25 @@ def test_workflow_applies_webservice_after_migrations(env: str) -> None:
     assert _step_index(steps, "cloud-deploy-direct") < _step_index(
         steps, "cloud-update-services"
     )
+
+
+@pytest.mark.parametrize("env", ["staging", "production"])
+def test_workflow_passes_workos_flag_with_mcp_google_flag(env: str) -> None:
+    """Every Pulumi step that sees MCP_GOOGLE_OAUTH_CONFIGURED also sees WORKOS_CONFIGURED."""
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / f"deploy-{env}.yml").read_text()
+    )
+    pulumi_envs = [
+        step.get("env", {})
+        for job in workflow["jobs"].values()
+        for step in job.get("steps", [])
+        if "MCP_GOOGLE_OAUTH_CONFIGURED" in step.get("env", {})
+    ]
+    assert pulumi_envs
+    for step_env in pulumi_envs:
+        assert step_env["WORKOS_CONFIGURED"] == "${{ vars.WORKOS_CONFIGURED }}"
+
+
+def test_pulumi_docker_passes_workos_flag() -> None:
+    script = (REPO_ROOT / "scripts" / "pulumi-docker.sh").read_text()
+    assert "-e WORKOS_CONFIGURED \\" in script

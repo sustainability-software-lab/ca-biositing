@@ -129,6 +129,12 @@ def pulumi_program():
         "mcp_google_client_secret_secret_name",
         secret_resources.mcp_google_client_secret_secret.name,
     )
+    pulumi.export(
+        "workos_api_key_secret_name", secret_resources.workos_api_key_secret.name
+    )
+    pulumi.export(
+        "workos_client_id_secret_name", secret_resources.workos_client_id_secret.name
+    )
     for username, secret in secret_resources.test_cleanup_secrets.items():
         pulumi.export(f"test_cleanup_{username}_password_secret", secret.name)
 
