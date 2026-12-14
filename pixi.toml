@@ -499,12 +499,10 @@ description = "Show Pulumi stack outputs (direct, no Docker). Set DEPLOY_ENV for
 
 [feature.cloud.tasks.cloud-migrate-ci]
 cmd = "bash scripts/cloud-migrate-ci.sh"
-env = { IMAGE_TAG = "latest" }
 description = "Update migration job image with IMAGE_TAG and execute. Usage: DEPLOY_ENV=production IMAGE_TAG=abc1234 pixi run cloud-migrate-ci"
 
 [feature.cloud.tasks.cloud-update-services]
 cmd = "bash scripts/cloud-update-services.sh"
-env = { IMAGE_TAG = "latest" }
 description = "Force new Cloud Run revisions with IMAGE_TAG. Usage: DEPLOY_ENV=production IMAGE_TAG=abc1234 pixi run cloud-update-services"
 
 [feature.cloud.tasks.cloud-validate]
