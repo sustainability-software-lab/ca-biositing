@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{ default_theme | default('dark') }}"{% if mode == 'portal' and bundle_rel_url %} data-bundle-url="{{ bundle_rel_url }}"{% endif %}>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ page_title | default('Product 4 — Resource QC & Data Audit Workbench | BioCIRV') }}</title>
+  {%- if include_plotly and plotly_cdn_url %}
+  <script src="{{ plotly_cdn_url }}"></script>
+  {%- endif %}
+  {%- if mode == 'portal' %}
+  {%- for css_url in css_urls | default([]) %}
+  <link rel="stylesheet" href="{{ css_url }}" />
+  {%- endfor %}
+  {%- elif inline_css %}
+  <style>
+{{ inline_css | safe }}
+  </style>
+  {%- endif %}
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <div>
+        <h1 class="topbar-title">Product 4 — Resource QC &amp; Data Audit Workbench</h1>
+        <div class="topbar-subtitle">
+          Two-Stage QC Review Ledger &amp; Contextual Diagnostic Plotter • Snapshot UTC: <span id="snapshot-utc">{{ generated_utc }}</span>
+        </div>
+      </div>
+      <nav class="nav-links" aria-label="Portal Navigation">
+        <a href="../index.html" id="link-portal-gallery">← Back to 5-Product Portal Gallery</a>
+        <a href="resource_qc_outlier_dashboard.html" id="link-stat-snapshot">2. Statistical Snapshot</a>
+        <a href="resource_explorer_dashboard.html" id="link-data-visualizer">3. Data Visualizer</a>
+        <a href="../login.html" id="link-login-portal">🔐 Portal Login / Role Switcher</a>
+      </nav>
+    </div>
+    <div class="topbar-right">
+      <div class="user-pill" id="auth-user-pill">
+        <span>👤 <strong id="auth-user-email">analyst@lbl.gov</strong></span>
+        <span class="role-badge role-analyst" id="auth-user-role-badge">analyst</span>
+      </div>
+      <button type="button" class="btn" id="btn-theme-toggle" title="Toggle Dark / Light Mode">
+        ☀️ Light Mode
+      </button>
+      <button type="button" class="btn" id="btn-toggle-role-sim" title="Toggle local role preview when offline">
+        ⇄ Role Preview
+      </button>
+      <button type="button" class="btn btn-primary" id="btn-refresh-qc-state">
+        ↻ Refresh QC State
+      </button>
+      <a class="btn" href="/v1/qc/export.csv" id="btn-export-ledger-csv" download="qc_review_decisions.csv">
+        📥 Export Ledger CSV
+      </a>
+      <button type="button" class="btn" id="btn-export-client-json">
+        📥 Export JSON
+      </button>
+      <button type="button" class="btn" id="btn-open-bug-modal" title="Report a Bug or QC Issue on GitHub">
+        🐛 Report a Bug
+      </button>
+    </div>
+  </header>
+
+  <div class="sync-banner" id="cross-tab-sync-banner" role="status">
+    <div>
+      <strong>Live Synchronization Model:</strong>
+      <code>BroadcastChannel("biocirv_qc_decisions")</code> synchronizes open tabs in the <strong>same browser</strong> immediately when a QC decision is saved.
+      Other analysts' sessions in separate browsers update on page refresh or via <strong>↻ Refresh QC State</strong>.
+    </div>
+    <div id="last-sync-indicator">Channel: <code>biocirv_qc_decisions</code> active</div>
+  </div>
+
+  <main class="container">
+    <div class="section-collapse-bar">
+      <button type="button" class="btn" id="btn-toggle-kpi-strip" title="Collapse or expand KPI summary cards to save vertical screen space">
+        ▲ Compact KPIs
+      </button>
+      <button type="button" class="btn" id="btn-toggle-queue-card" title="Toggle compact or expanded queue table height">
+        ↕ Compact Queue Table
+      </button>
+    </div>
+
+    <section class="kpi-strip" id="kpi-strip-section" aria-label="QC Queue Summary Metrics">
+      <div class="kpi-card">
+        <div class="kpi-label">Snapshot Observation Rows</div>
+        <div class="kpi-value" id="kpi-total-records">{{ total_records }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Replicate Groups</div>
+        <div class="kpi-value" id="kpi-total-groups">{{ total_groups }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Candidate Flagged Queue</div>
+        <div class="kpi-value" id="kpi-flagged-count">{{ total_flagged }}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Assigned to Me (Open)</div>
+        <div class="kpi-value" id="kpi-assigned-me">0</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">Pending Admin GSheet Sync</div>
+        <div class="kpi-value" id="kpi-pending-gsheet">0</div>
+      </div>
+    </section>
+
+    <section class="queue-bar" aria-label="Queue &amp; Task Assignment Bar">
+      <div class="queue-tabs-row">
+        <div class="queue-tabs" role="tablist" id="queue-tabs-container">
+          <button type="button" class="queue-tab" data-queue-tab="assigned_to_me" id="tab-assigned-to-me">
+            👤 Assigned to Me (<span id="count-assigned-to-me">0</span>)
+          </button>
+          <button type="button" class="queue-tab" data-queue-tab="unassigned" id="tab-unassigned">
+            Unassigned (<span id="count-unassigned">0</span>)
+          </button>
+          <button type="button" class="queue-tab active" data-queue-tab="all_open" id="tab-all-open">
+            All Open (<span id="count-all-open">0</span>)
+          </button>
+          <button type="button" class="queue-tab" data-queue-tab="in_review" id="tab-in-review">
+            In Review / Retest (<span id="count-in-review">0</span>)
+          </button>
+          <button type="button" class="queue-tab" data-queue-tab="pending_gsheet" id="tab-pending-gsheet">
+            Resolved (Pending GSheet Sync) (<span id="count-pending-gsheet">0</span>)
+          </button>
+          <button type="button" class="queue-tab" data-queue-tab="synced_gsheet" id="tab-synced-gsheet">
+            Synced to GSheet (<span id="count-synced-gsheet">0</span>)
+          </button>
+        </div>
+
+        <div id="batch-gsheet-action-container" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <button
+            type="button"
+            class="btn"
+            id="btn-batch-assign-open"
+            title="Assign all currently filtered open queue items to Reviewer or Analyst of Record"
+          >
+            ⚡ Batch-Assign Filtered Open
+          </button>
+          <button
+            type="button"
+            class="btn btn-admin"
+            id="btn-sync-gsheet-batch"
+            style="display: none;"
+          >
+            📤 Sync All Pending to Google Sheets (<span id="count-batch-sync-btn">0</span>)
+          </button>
+          <span
+            class="readonly-analyst-badge"
+            id="badge-batch-analyst-readonly"
+          >
+            🔒 Stage 2 GSheet Batch Sync: Admin Only
+          </span>
+        </div>
+      </div>
+
+      <div class="facet-row">
+        <div class="field-group">
+          <label for="filter-resource">Resource</label>
+          <select id="filter-resource">
+            <option value="">All Resources</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="filter-analysis-type">Analysis Domain</label>
+          <select id="filter-analysis-type">
+            <option value="">All Analysis Domains</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="filter-parameter">Parameter</label>
+          <select id="filter-parameter">
+            <option value="">All Parameters</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="filter-flag-type">Flag Type / Source</label>
+          <select id="filter-flag-type">
+            <option value="">All Flag Types</option>
+            <option value="interactive_session">⚡ All Interactive Session Flags (Visualizer + Stat Snapshot)</option>
+            <option value="visualizer_flagged">🔬 visualizer_flagged (Page 3 Data Visualizer Flag)</option>
+            <option value="stat_snapshot_flagged">📊 stat_snapshot_flagged (Page 2 Statistical Snapshot Flag)</option>
+            <option value="rsd_gt_10">rsd_gt_10 (RSD &gt; 10%)</option>
+            <option value="rsd_gt_20">rsd_gt_20 (RSD &gt; 20%)</option>
+            <option value="iqr_outlier">iqr_outlier (Tukey 1.5×IQR)</option>
+            <option value="proximate_sum">proximate_sum (Closure &lt;95% or &gt;105%)</option>
+            <option value="analyst_flagged">📋 analyst_flagged (Legacy GSheet Fail/Flag)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="filter-qc-status">Current QC Status</label>
+          <select id="filter-qc-status">
+            <option value="">All QC Statuses</option>
+            <option value="pass">pass (QC Pass)</option>
+            <option value="fail">fail (QC Fail / Rejected)</option>
+            <option value="provisional">provisional (In Review / Open)</option>
+            <option value="needs_retest">needs_retest (Lab Retest)</option>
+            <option value="mixed">mixed (Split Replicate QC)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="filter-min-rsd" style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span>Min RSD % Threshold</span>
+            <strong id="filter-min-rsd-val" style="color:#38bdf8;font-family:monospace;">&ge; 0% (All)</strong>
+          </label>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input type="range" id="filter-min-rsd" min="0" max="50" step="1" value="0" style="flex:1;accent-color:#38bdf8;cursor:pointer;" />
+            <button type="button" class="btn btn-rsd-preset active" id="btn-rsd-preset-0" onclick="window.setMinRsdFilter && window.setMinRsdFilter(0)" style="padding:2px 6px;font-size:10.5px;">All</button>
+            <button type="button" class="btn btn-rsd-preset" id="btn-rsd-preset-10" onclick="window.setMinRsdFilter && window.setMinRsdFilter(10)" style="padding:2px 6px;font-size:10.5px;">&gt;10%</button>
+            <button type="button" class="btn btn-rsd-preset" id="btn-rsd-preset-20" onclick="window.setMinRsdFilter && window.setMinRsdFilter(20)" style="padding:2px 6px;font-size:10.5px;">&gt;20%</button>
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="filter-analyst-of-record">Analyst of Record (Lab)</label>
+          <select id="filter-analyst-of-record">
+            <option value="">All Lab Analysts</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="filter-assigned-reviewer">Assigned Reviewer</label>
+          <select id="filter-assigned-reviewer">
+            <option value="">All Reviewers / Unassigned</option>
+          </select>
+          <select id="filter-assigned-analyst" style="display:none;" aria-hidden="true">
+            <option value="">All Analysts / Unassigned</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="sort-queue-select">Sort Queue By</label>
+          <select id="sort-queue-select">
+            <option value="rsd_desc" selected>RSD % (High → Low)</option>
+            <option value="rsd_asc">RSD % (Low → High)</option>
+            <option value="flag_severity">Flag Severity (RSD &gt; 20% / Multi-Flag)</option>
+            <option value="resource_asc">Resource Name (A → Z)</option>
+            <option value="sample_asc">Prepared Sample (A → Z)</option>
+            <option value="default">Default Queue Order (Severity / ID)</option>
+            <option value="interactive_first">⚡ Interactive Session Flags First (Visualizer &amp; Stat Snapshot)</option>
+            <option value="recent_first">🕒 Most Recently Flagged / Updated First</option>
+            <option value="flagged_by">👤 Flagged By Analyst (A → Z)</option>
+            <option value="scope">🎯 Flag Scope (Single Point vs Replicate Group)</option>
+            <option value="resource_param">🧪 Resource &amp; Parameter (A → Z)</option>
+          </select>
+          <select id="filter-sort-by" style="display:none;" aria-hidden="true">
+            <option value="default">Default Queue Order (Severity / ID)</option>
+            <option value="interactive_first">⚡ Interactive Session Flags First (Visualizer &amp; Stat Snapshot)</option>
+            <option value="recent_first">🕒 Most Recently Flagged / Updated First</option>
+            <option value="rsd_desc">📈 Highest RSD % First</option>
+            <option value="rsd_asc">RSD % (Low → High)</option>
+            <option value="flag_severity">Flag Severity (RSD &gt; 20% / Multi-Flag)</option>
+            <option value="resource_asc">Resource Name (A → Z)</option>
+            <option value="sample_asc">Prepared Sample (A → Z)</option>
+            <option value="flagged_by">👤 Flagged By Analyst (A → Z)</option>
+            <option value="scope">🎯 Flag Scope (Single Point vs Replicate Group)</option>
+            <option value="resource_param">🧪 Resource &amp; Parameter (A → Z)</option>
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="filter-search">Search Sample / Record / Provenance</label>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <input type="search" id="filter-search" placeholder="e.g. PROX-AH-004, visualizer_flagged, analyst@lbl.gov" style="flex:1;" />
+            <button type="button" class="btn" id="btn-reset-filters" onclick="window.resetAllFilters && window.resetAllFilters()" style="padding:5px 10px;font-size:11px;white-space:nowrap;" title="Reset all queue filters">↺ Reset Filters</button>
+          </div>
+        </div>
+      </div>
+      <div class="interactive-quick-filter-bar" style="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;padding-top:10px;border-top:1px dashed var(--border-color);font-size:11.5px;">
+        <span style="font-weight:700;color:var(--text-muted);">Quick Session Triage:</span>
+        <button type="button" class="btn" id="btn-quick-filter-rsd20" onclick="window.setQuickFlagFilter && window.setQuickFlagFilter('rsd_gt_20')" style="padding:3px 9px;font-size:11px;border-color:rgba(239,68,68,0.55);color:#f87171;">
+          ⚑ High RSD &gt; 20%
+        </button>
+        <label style="display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border-radius:6px;border:1px solid var(--border-color);background:var(--bg-subtle, rgba(15,23,42,0.4));cursor:pointer;font-size:11px;" title="Hide trace-level elemental (&lt;100 ppm ICP/XRF) and low-abundance flags from the queue">
+          <input type="checkbox" id="filter-suppress-trace" checked onchange="window.toggleWorkbenchSuppressTrace && window.toggleWorkbenchSuppressTrace(this.checked)" />
+          <span>Suppress trace (&lt;100 ppm)</span>
+        </label>
+        <button type="button" class="btn" id="btn-quick-filter-interactive" onclick="window.setQuickFlagFilter && window.setQuickFlagFilter('interactive_session')" style="padding:3px 9px;font-size:11px;">
+          ⚡ All Interactive Session Flags
+        </button>
+        <button type="button" class="btn" id="btn-quick-filter-visualizer" onclick="window.setQuickFlagFilter && window.setQuickFlagFilter('visualizer_flagged')" style="padding:3px 9px;font-size:11px;">
+          🔬 Visualizer Flags (Page 3)
+        </button>
+        <button type="button" class="btn" id="btn-quick-filter-stat-snapshot" onclick="window.setQuickFlagFilter && window.setQuickFlagFilter('stat_snapshot_flagged')" style="padding:3px 9px;font-size:11px;">
+          📊 Stat Snapshot Flags (Page 2)
+        </button>
+        <button type="button" class="btn" id="btn-quick-filter-legacy-gsheet" onclick="window.setQuickFlagFilter && window.setQuickFlagFilter('analyst_flagged')" style="padding:3px 9px;font-size:11px;">
+          📋 Legacy GSheet Fails
+        </button>
+        <button type="button" class="btn" id="btn-quick-sort-recent" onclick="window.setQueueSortBy && window.setQueueSortBy('recent_first')" style="padding:3px 9px;font-size:11px;">
+          🕒 Sort: Recently Flagged First
+        </button>
+      </div>
+    </section>
+
+    <div class="workbench-layout">
+      <section class="queue-table-card" aria-label="Flagged Replicate Queue">
+        <div
+          id="qc-bulk-assign-bar"
+          class="bulk-assign-bar"
+          style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: rgba(15, 23, 42, 0.55);"
+        >
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+            <label style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text); cursor: pointer;">
+              <input type="checkbox" id="chk-select-all-filtered" onchange="window.toggleSelectAllFiltered && window.toggleSelectAllFiltered(this.checked)" />
+              <span>Select All Filtered</span>
+            </label>
+            <span
+              id="bulk-selected-count"
+              style="padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: rgba(56, 189, 248, 0.16); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.35);"
+            >0 selected</span>
+            <button type="button" class="btn" id="btn-select-all-filtered" onclick="window.selectAllFilteredRows && window.selectAllFilteredRows()">Select All Filtered</button>
+            <button type="button" class="btn" id="btn-clear-selection" onclick="window.clearRowSelection && window.clearRowSelection()">Clear</button>
+          </div>
+          <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+            <label for="bulk-assign-email" style="font-size: 11px; font-weight: 600; color: var(--muted);">Assign Selected To:</label>
+            <input
+              type="email"
+              id="bulk-assign-email"
+              list="AnalystDirectoryList"
+              placeholder="analyst@institution.edu"
+              style="background: #0f172a; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; font-size: 12px; min-width: 210px;"
+            />
+            <datalist id="AnalystDirectoryList"></datalist>
+            <button type="button" class="btn" id="btn-bulk-assign-my-email" onclick="window.fillBulkAssignMyEmail && window.fillBulkAssignMyEmail()">
+              Use My Email
+            </button>
+            <button type="button" class="btn btn-primary" id="btn-bulk-assign-apply" onclick="window.bulkAssignSelected && window.bulkAssignSelected()">
+              👤 Bulk Assign Selected
+            </button>
+          </div>
+        </div>
+        <div class="table-scroll" id="queue-table-scroll-wrapper">
+          <table id="qc-queue-table">
+            <thead>
+              <tr>
+                <th style="width: 34px; text-align: center;">
+                  <input type="checkbox" id="chk-select-all-header" title="Select all filtered rows" onchange="window.toggleSelectAllFiltered && window.toggleSelectAllFiltered(this.checked)" />
+                </th>
+                <th>Decision ID</th>
+                <th>Resource</th>
+                <th>Prepared Sample</th>
+                <th>Analysis Domain</th>
+                <th>Parameter</th>
+                <th>Flag Type(s)</th>
+                <th>Trigger Diagnostic</th>
+                <th class="sortable-th" id="th-sort-rsd" title="Click to toggle RSD% sort direction">RSD % (n) ⇅</th>
+                <th>Analyst of Record</th>
+                <th>Assigned Reviewer</th>
+                <th>QC Transition</th>
+                <th>Stage 1 / Stage 2 Status</th>
+              </tr>
+            </thead>
+            <tbody id="qc-queue-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section
+        class="workspace-drawer"
+        id="contextual-workspace-drawer"
+        aria-label="Side-by-Side Contextual Workspace Drawer"
+      >
+        <div class="drawer-header">
+          <div>
+            <strong id="drawer-title">Contextual Workspace Drawer</strong>
+            <span id="drawer-subtitle" style="margin-left: 10px; color: #94a3b8; font-size: 12px;"></span>
+          </div>
+          <div style="display: flex; align-items: center; gap: 10px; font-size: 12px; color: #cbd5e1;">
+            <button
+              id="btn-drawer-show-me-flag"
+              type="button"
+              class="btn-show-me-flag"
+              data-decision-id="QC-0001"
+              data-group-key=""
+              title="Show flagged replicate group and outlier in slice context"
+              style="padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; background: rgba(56,189,248,0.18); color: #38bdf8; border: 1px solid rgba(56,189,248,0.45); cursor: pointer;"
+              onclick="event.stopPropagation(); window.openFlagShowMePopover && window.openFlagShowMePopover({ decisionId: this.getAttribute('data-decision-id'), replicateGroupKey: this.getAttribute('data-group-key') }, this);"
+            >👁 Show me</button>
+            <span>Deep Link: <code id="drawer-deeplink-code">?decision_id=QC-0001</code></span>
+          </div>
+        </div>
+
+        <div class="drawer-panes">
+          <!-- LEFT PANE: Interactive Multi-View Context Plotter -->
+          <div class="pane-left">
+            <div class="pane-title">
+              <span>Left Pane — Interactive Multi-View Diagnostic Plotter</span>
+              <span id="plot-active-group-badge" class="transition-badge"></span>
+            </div>
+
+            <div class="plot-controls-grid">
+              <div class="field-group">
+                <label for="select-plot-style">Plot Style</label>
+                <select id="select-plot-style">
+                  <option value="forest_iqr">Sample Forest / Caterpillar + IQR Band</option>
+                  <option value="run_order">Run-Order / Batch Control Chart</option>
+                  <option value="proximate_closure">Proximate / Compositional Closure Bar</option>
+                  <option value="cross_resource_box">Cross-Resource Box + Strip Plot</option>
+                </select>
+              </div>
+
+              <div class="field-group">
+                <label for="select-group-by">Group / Color By</label>
+                <select id="select-group-by">
+                  <option value="field_sample">Field Sample</option>
+                  <option value="prepared_sample">Prepared Sample</option>
+                  <option value="experiment">Experiment / Batch</option>
+                  <option value="prep_method">Preparation Method</option>
+                  <option value="exp_date">Harvest / Collection Date</option>
+                </select>
+              </div>
+
+              <div class="field-group">
+                <label for="select-co-measured-param">Inspect Co-Measured Parameter on Same Sample</label>
+                <select id="select-co-measured-param"></select>
+              </div>
+            </div>
+
+            <div class="plot-stage">
+              <div id="diagnostic-plot-container">
+                <svg
+                  id="diagnostic-plot-svg"
+                  viewBox="0 0 640 260"
+                  width="100%"
+                  height="260"
+                  role="img"
+                  aria-label="Interactive QC Diagnostic Plot"
+                ></svg>
+              </div>
+              <div class="plot-stats-bar" id="diagnostic-plot-stats"></div>
+            </div>
+          </div>
+
+          <!-- RIGHT PANE: Granular Replicate Breakdown, Decision Form & Audit Provenance Timeline -->
+          <div class="pane-right">
+            <div class="pane-title">
+              <span>Right Pane — Granular Replicate Scope, Decision &amp; Audit Provenance</span>
+            </div>
+
+            <div class="scope-toggle-group" role="radiogroup" aria-label="Decision Replicate Scope">
+              <label>
+                <input
+                  type="radio"
+                  name="replicate-scope-mode"
+                  class="scope-radio"
+                  id="scope-entire-group"
+                  value="group"
+                  checked
+                />
+                <strong>Entire Replicate Group</strong> (applies to all replicates in group)
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name="replicate-scope-mode"
+                  class="scope-radio"
+                  id="scope-single-replicate"
+                  value="single"
+                />
+                <strong>Specific Single Replicate(s)</strong> (check individual outlier rows)
+              </label>
+            </div>
+
+            <div class="table-scroll" style="max-height: 165px; border: 1px solid var(--border-color); border-radius: 6px; background: var(--bg-card); margin-bottom: 12px;">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Apply</th>
+                    <th>Record ID</th>
+                    <th>Rep #</th>
+                    <th>Value</th>
+                    <th>Δ vs Median</th>
+                    <th>Analyst</th>
+                    <th>Date</th>
+                    <th>Current QC</th>
+                  </tr>
+                </thead>
+                <tbody id="replicate-breakdown-tbody"></tbody>
+              </table>
+            </div>
+
+            <div id="decision-lock-banner" class="decision-lock-banner" role="region" aria-label="Decision Lock Banner">
+              <div>
+                🔒 <span id="decision-lock-text">Stage 1 Decision Committed &amp; Locked.</span>
+              </div>
+              <button type="button" class="btn btn-revert" id="btn-revert-decision">
+                ↺ Revert Decision to Open
+              </button>
+            </div>
+
+            <div class="field-group">
+              <label>Structured Rationale Chips (select one or more)</label>
+              <div class="rationale-chips-container" id="rationale-chips-list">
+                <span class="rationale-chip" data-chip="Replication outlier (RSD > 10%)">Replication outlier (RSD &gt; 10%)</span>
+                <span class="rationale-chip" data-chip="Mass-balance / closure violation">Mass-balance / closure violation</span>
+                <span class="rationale-chip" data-chip="Suspected unit / decimal shift">Suspected unit / decimal shift</span>
+                <span class="rationale-chip" data-chip="Instrument drift / batch artifact">Instrument drift / batch artifact</span>
+                <span class="rationale-chip" data-chip="Confirmed valid extreme biological value">Confirmed valid extreme biological value</span>
+                <span class="rationale-chip" data-chip="Sample contamination / lab handling note">Sample contamination / lab handling note</span>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px;">
+              <div class="field-group">
+                <label for="select-decision-action">Stage 1 Decision Action (5-State QC Pass)</label>
+                <select id="select-decision-action">
+                  <option value="reject_fail">Flag as QC Fail (new_qc_pass = fail)</option>
+                  <option value="approve_pass">Approve as QC Pass (new_qc_pass = pass)</option>
+                  <option value="provisional">Mark Provisional Pass (new_qc_pass = provisional)</option>
+                  <option value="needs_retest">Flag for Lab Retest (new_qc_pass = retest)</option>
+                  <option value="in_review" selected>Keep In Review / Defer (new_qc_pass = in_review)</option>
+                </select>
+              </div>
+
+              <div class="field-group">
+                <label for="input-assigned-to">Assigned Reviewer Email</label>
+                <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+                  <input
+                    type="email"
+                    id="input-assigned-to"
+                    placeholder="analyst@lbl.gov"
+                    style="flex: 1; min-width: 140px;"
+                  />
+                  <button type="button" class="btn" id="btn-assign-to-me" title="PATCH /v1/qc/decisions/{id}/assign">
+                    Assign to Me
+                  </button>
+                  <button type="button" class="btn" id="btn-assign-analyst-of-record" title="Assign to the lab Analyst of Record on this replicate group">
+                    Assign to Analyst of Record
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="field-group" style="margin-bottom: 10px;">
+              <label for="input-review-note">Required Free-Text Review Note</label>
+              <textarea
+                id="input-review-note"
+                rows="2"
+                required
+                placeholder="Document technical justification for approving or rejecting replicate(s)..."
+              ></textarea>
+            </div>
+
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;">
+              <button type="button" class="btn btn-primary" id="btn-save-decision">
+                💾 Save QC Decision (Stage 1 PostgreSQL Commit)
+              </button>
+              <span style="font-size: 11.5px; color: var(--text-muted);">
+                Commits immediately to PostgreSQL &amp; broadcasts on <code>biocirv_qc_decisions</code>
+              </span>
+            </div>
+
+            <div id="decision-toast" class="toast-status" role="alert"></div>
+
+            <!-- Complete 4-Step Audit Provenance & Timestamp Timeline -->
+            <div class="provenance-timeline" id="audit-provenance-timeline">
+              <div style="font-weight: 700; font-size: 12.5px; margin-bottom: 6px; color: var(--text-main);">
+                Audit Provenance &amp; Timestamp Timeline
+              </div>
+
+              <div class="timeline-step">
+                <div>
+                  <span class="timeline-label">1. Created / Flagged:</span>
+                  <span id="prov-created-by">auto-qc-engine@biocirv.org</span>
+                  <span class="transition-badge" id="prov-source-badge" style="margin-left: 6px; display: none;"></span>
+                </div>
+                <code id="prov-created-at">{{ generated_utc }}</code>
+              </div>
+
+              <div class="timeline-step" id="prov-lab-note-row" style="display: none;">
+                <div>
+                  <span class="timeline-label">Lab Sample / Submission Note:</span>
+                  <span id="prov-lab-lineage-note" style="color: #cbd5e1; font-style: italic;">—</span>
+                </div>
+              </div>
+
+              <div class="timeline-step">
+                <div>
+                  <span class="timeline-label">2. Assigned Reviewer:</span>
+                  <span id="prov-assigned-to">Unassigned</span>
+                </div>
+                <span class="transition-badge" id="prov-scope-badge">Scope: Entire Replicate Group</span>
+              </div>
+
+              <div class="timeline-step">
+                <div>
+                  <span class="timeline-label">3. Decision Recorded (Stage 1 DB):</span>
+                  <span id="prov-resolved-by">Pending analyst decision</span>
+                </div>
+                <div>
+                  <span class="transition-badge" id="prov-transition-badge">pass → pass</span>
+                  <code id="prov-resolved-at" style="margin-left: 6px;">—</code>
+                </div>
+              </div>
+
+              <div class="timeline-step">
+                <div>
+                  <span class="timeline-label">4. Google Sheets Sync Status (Stage 2):</span>
+                  <span class="status-pill status-open" id="prov-gsheet-status-badge">Pending Admin GSheet Sync</span>
+                  <code id="prov-gsheet-synced-at" style="margin-left: 6px;">—</code>
+                  <div id="prov-gsheet-sync-error" style="display: none; margin-top: 4px; font-size: 11px; color: #fca5a5;"></div>
+                </div>
+                <div id="prov-gsheet-action-slot">
+                  <button
+                    type="button"
+                    class="btn btn-admin"
+                    id="btn-sync-single-gsheet"
+                    style="display: none;"
+                  >
+                    📤 Sync This Decision to Google Sheets
+                  </button>
+                  <span
+                    class="readonly-analyst-badge"
+                    id="badge-analyst-gsheet-readonly"
+                  >
+                    Read-Only (Admin Role Required for GSheet Write-Back)
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+{% include "partials/modal_bug_report.html.j2" %}
+
+  <!-- Shared Contextual Flag "Show me" Mini-Plot Popover (Card 13) -->
+  <div id="audit-flag-show-me-popover" class="hidden" style="display:none; position:fixed; z-index:85; top:96px; right:32px; width:460px; max-width:94vw; border-radius:14px; border:2px solid #38bdf8; background:var(--bg-card, #1e293b); color:var(--text-main, #f8fafc); opacity:1; backdrop-filter:none; box-shadow:0 24px 48px rgba(2,6,23,0.88); padding:14px;" role="dialog" aria-label="Contextual Flag Slice Mini-Plot">
+    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:8px; border-bottom:1px solid var(--border); padding-bottom:8px; margin-bottom:8px;">
+      <div>
+        <div id="show-me-popover-title" style="font-size:12px; font-weight:700; color:var(--text);">
+          👁 Contextual Slice Mini-Plot
+        </div>
+        <div id="show-me-popover-subtitle" style="font-size:11px; font-family:var(--mono); color:var(--muted); margin-top:2px;"></div>
+      </div>
+      <button id="btn-close-show-me-popover" type="button" class="btn" style="padding:2px 8px; font-size:11px;" onclick="window.closeFlagShowMePopover && window.closeFlagShowMePopover()" title="Close mini-plot popover">✕</button>
+    </div>
+    <div id="show-me-flag-pills" style="display:flex; flex-wrap:wrap; align-items:center; gap:4px; margin-bottom:8px;"></div>
+    <div id="show-me-mini-svg-wrap" style="border-radius:10px; border:1px solid var(--border); background:var(--bg-page, #0f172a); opacity:1; padding:8px; margin-bottom:8px;">
+      <svg id="show-me-mini-svg" viewBox="0 0 420 150" width="100%" height="150" role="img" aria-label="Flagged Replicate Group vs Peer Slice Distribution"></svg>
+    </div>
+    <div id="show-me-proximate-bar" class="hidden" style="display:none; border-radius:10px; border:1px solid rgba(217,119,6,0.45); background:rgba(245,158,11,0.1); padding:8px 10px; font-size:11px; font-family:var(--mono); margin-bottom:8px;"></div>
+    <div id="show-me-legend" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px; font-size:10px; font-family:var(--mono); color:var(--muted); margin-bottom:8px;">
+      <span>⚪ Peer Slice Points (#64748b)</span>
+      <span>🔵 Target Replicate Group (#2563eb)</span>
+      <span>🔴 Flagged Outlier (#dc2626)</span>
+      <span>◆✕ QC Fail / Rejected (#f59e0b)</span>
+    </div>
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; border-top:1px solid var(--border); padding-top:8px; font-size:11px;">
+      <span id="show-me-stats-summary" style="font-family:var(--mono); font-size:10px; color:var(--muted);"></span>
+      <a id="show-me-open-visualizer-link" href="resource_explorer_dashboard.html" class="btn btn-primary" style="text-decoration:none; font-size:11px; padding:4px 10px;">Open in Data Visualizer ↗</a>
+    </div>
+  </div>
+  {%- if mode == 'portal' %}
+  {%- for js_url in js_urls | default([]) %}
+  <script defer src="{{ js_url }}"></script>
+  {%- endfor %}
+  {%- elif inline_js %}
+  <script>
+{%- if inline_bundle_json is defined and inline_bundle_json is not none %}
+(typeof window !== "undefined" ? window : globalThis).__BIOCIRV_INLINE_BUNDLE__ = {{ inline_bundle_json | safe }};
+if (typeof globalThis !== "undefined" && typeof window !== "undefined" && globalThis !== window) {
+  globalThis.__BIOCIRV_INLINE_BUNDLE__ = window.__BIOCIRV_INLINE_BUNDLE__;
+}
+{%- endif %}
+{{ inline_js | safe }}
+  </script>
+  {%- endif %}
+</body>
+</html>

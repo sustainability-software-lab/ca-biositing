@@ -1,0 +1,77 @@
+/* Quick Resource Canvas Widget styles */
+
+:root,
+[data-theme="dark"],
+html[data-user-theme="dark"],
+body[data-user-theme="dark"] {
+  --background: #0f172a;
+  --card: #1e293b;
+  --foreground: #f8fafc;
+  --muted-foreground: #94a3b8;
+  --primary: #00b5e2;
+  --primary-foreground: #0f172a;
+  --secondary: #334155;
+  --secondary-foreground: #f8fafc;
+  --border: #334155;
+  color-scheme: dark;
+}
+[data-theme="light"],
+html[data-user-theme="light"],
+body[data-user-theme="light"] {
+  --background: #f8fafc;
+  --card: #ffffff;
+  --foreground: #0f172a;
+  --muted-foreground: #475569;
+  --primary: #00b5e2;
+  --primary-foreground: #0f172a;
+  --secondary: #e2e8f0;
+  --secondary-foreground: #0f172a;
+  --border: #cbd5e1;
+  color-scheme: light;
+}
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family:
+    system-ui,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    Roboto,
+    sans-serif;
+}
+select {
+  background-color: var(--background);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+.bg-\[var\(--background\)\] {
+  background-color: var(--background) !important;
+}
+.bg-\[var\(--card\)\] {
+  background-color: var(--card) !important;
+}
+.bg-\[var\(--primary\)\] {
+  background-color: var(--primary) !important;
+}
+.bg-\[var\(--secondary\)\] {
+  background-color: var(--secondary) !important;
+}
+.text-\[var\(--foreground\)\] {
+  color: var(--foreground) !important;
+}
+.text-\[var\(--muted-foreground\)\] {
+  color: var(--muted-foreground) !important;
+}
+.text-\[var\(--primary-foreground\)\] {
+  color: var(--primary-foreground) !important;
+}
+.text-\[var\(--secondary-foreground\)\] {
+  color: var(--secondary-foreground) !important;
+}
+.border-\[var\(--border\)\] {
+  border-color: var(--border) !important;
+}
+
+/* prettier-ignore */
+.hidden { display: none !important; }

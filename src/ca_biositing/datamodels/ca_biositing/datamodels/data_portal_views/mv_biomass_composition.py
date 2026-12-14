@@ -2,7 +2,7 @@
 mv_biomass_composition.py
 
 Compositional analysis data aggregated across different analysis types
-(compositional, proximate, ultimate, xrf, icp, calorimetry, xrd, ftnir, pretreatment).
+(compositional, proximate, xrf, icp, calorimetry, xrd, ftnir, pretreatment).
 
 Grouped by resource_id, analysis_type, parameter_name, unit, and geoid from field sample.
 
@@ -16,7 +16,6 @@ from sqlalchemy import select, func, union_all, literal, case, and_, or_, cast
 from sqlalchemy.types import Integer, Numeric, String
 from ca_biositing.datamodels.data_portal_views.common import (
     get_resource_filter,
-    get_ultimate_filter,
     get_icp_filter,
     get_provider_filter,
     get_experiment_filter,
@@ -39,7 +38,6 @@ from ca_biositing.datamodels.models.methods_parameters_units.parameter import Pa
 from ca_biositing.datamodels.models.methods_parameters_units.unit import Unit
 from ca_biositing.datamodels.models.aim1_records.compositional_record import CompositionalRecord
 from ca_biositing.datamodels.models.aim1_records.proximate_record import ProximateRecord
-from ca_biositing.datamodels.models.aim1_records.ultimate_record import UltimateRecord
 from ca_biositing.datamodels.models.aim1_records.xrf_record import XrfRecord
 from ca_biositing.datamodels.models.aim1_records.icp_record import IcpRecord
 from ca_biositing.datamodels.models.aim1_records.calorimetry_record import CalorimetryRecord
@@ -95,12 +93,7 @@ def get_composition_query(model, analysis_type):
              get_etl_load_date_filter(model.created_at),
              get_experiment_filter(Experiment),
              get_provider_filter(Provider),
-             get_ultimate_filter(literal(analysis_type), Parameter.name),
              get_icp_filter(literal(analysis_type), Unit.name),
-             or_(
-                 literal(analysis_type) != "ultimate",
-                 Observation.value <= 100
-             )
          )
      )
 
@@ -108,7 +101,6 @@ def get_composition_query(model, analysis_type):
 comp_queries = [
     get_composition_query(CompositionalRecord, "compositional"),
     get_composition_query(ProximateRecord, "proximate"),
-    get_composition_query(UltimateRecord, "ultimate"),
     get_composition_query(XrfRecord, "xrf"),
     get_composition_query(IcpRecord, "icp"),
     get_composition_query(CalorimetryRecord, "calorimetry"),

@@ -27,12 +27,14 @@ on:
       - "src/ca_biositing/pipeline/**"
       - "src/ca_biositing/datamodels/**"
       - "alembic/**"
+      - "analysis/dashboards/**"
       - "analysis/audit/db_environment_drift.py"
       - "analysis/metadata/resource_insights_engine.py"
       - "analysis/metadata/resource_analysis_dashboard.py"
       - "analysis/metadata/resource_explorer_dashboard.py"
       - "analysis/metadata/resource_audit_workbench.py"
       - "scripts/generate_dashboard_gallery.py"
+      - "tests/dashboards_js/**"
       - "tests/fixtures/minimal_dashboard_snapshot.json"
       - "tests/fixtures/minimal_env_fingerprint.json"
       - ".github/workflows/dashboard-artifacts.yml"
@@ -41,12 +43,14 @@ on:
       - "src/ca_biositing/pipeline/**"
       - "src/ca_biositing/datamodels/**"
       - "alembic/**"
+      - "analysis/dashboards/**"
       - "analysis/audit/db_environment_drift.py"
       - "analysis/metadata/resource_insights_engine.py"
       - "analysis/metadata/resource_analysis_dashboard.py"
       - "analysis/metadata/resource_explorer_dashboard.py"
       - "analysis/metadata/resource_audit_workbench.py"
       - "scripts/generate_dashboard_gallery.py"
+      - "tests/dashboards_js/**"
       - "tests/fixtures/minimal_dashboard_snapshot.json"
       - "tests/fixtures/minimal_env_fingerprint.json"
       - ".github/workflows/dashboard-artifacts.yml"
@@ -275,69 +279,6 @@ jobs:
             echo "No live PostgreSQL tunnel detected in runner — building reproducibly from $SNAPSHOT_PATH."
           fi
 
-      - name: Build Multi-Resource Side-by-Side Parameter Explorer (Page 3)
-        run: |
-          if [ -f "analysis/metadata/resource_explorer_dashboard.py" ]; then
-            if [ "${{ steps.source_mode.outputs.mode }}" = "live_db" ]; then
-              pixi run python analysis/metadata/resource_explorer_dashboard.py \
-                --output-dir exports/plots/metadata
-              if [ ! -s "exports/plots/metadata/dashboard_data_snapshot.json" ]; then
-                echo "::error::Expected live_db extraction to write non-empty exports/plots/metadata/dashboard_data_snapshot.json"
-                exit 1
-              fi
-              cp exports/plots/metadata/dashboard_data_snapshot.json audit/output/env_fingerprints/baseline_records_snapshot.json
-              {
-                echo "SNAPSHOT_PATH=audit/output/env_fingerprints/baseline_records_snapshot.json"
-                echo "LIVE_SNAPSHOT_EXTRACTED=true"
-              } >> "$GITHUB_ENV"
-            else
-              pixi run python analysis/metadata/resource_explorer_dashboard.py \
-                --from-snapshot "$SNAPSHOT_PATH" \
-                --output-dir exports/plots/metadata
-            fi
-          else
-            echo "analysis/metadata/resource_explorer_dashboard.py not present on this branch; skipping Page 3."
-          fi
-
-      - name: Recompute Deterministic Resource AI Insights Sidecar
-        run: |
-          if [ -f "analysis/metadata/resource_insights_engine.py" ]; then
-            if [ "${{ steps.source_mode.outputs.mode }}" = "live_db" ] || [ ! -s "data/insights/resource_ai_insights.json" ]; then
-              pixi run python analysis/metadata/resource_insights_engine.py \
-                --from-snapshot "$SNAPSHOT_PATH" \
-                --output data/insights/resource_ai_insights.json
-            fi
-          else
-            echo "analysis/metadata/resource_insights_engine.py not present on this branch; skipping sidecar synthesis."
-          fi
-
-      - name:
-          Build Modular Resource Characterization & QC Dashboards (Pages 1 & 2)
-        run: |
-          if [ -f "analysis/metadata/resource_analysis_dashboard.py" ]; then
-            pixi run python analysis/metadata/resource_analysis_dashboard.py \
-              --from-snapshot "$SNAPSHOT_PATH" \
-              --sidecar data/insights/resource_ai_insights.json \
-              --write-sidecar \
-              --output-dir exports/plots/metadata
-          else
-            echo "analysis/metadata/resource_analysis_dashboard.py not present on this branch; skipping Pages 1 & 2."
-          fi
-
-      - name: Build Resource QC & Data Audit Workbench (Product 4)
-        run: |
-          if [ -f "analysis/metadata/resource_audit_workbench.py" ]; then
-            WORKBENCH_SNAP="$SNAPSHOT_PATH"
-            if [ -s "exports/plots/metadata/dashboard_data_snapshot.json" ]; then
-              WORKBENCH_SNAP="exports/plots/metadata/dashboard_data_snapshot.json"
-            fi
-            pixi run python analysis/metadata/resource_audit_workbench.py \
-              --from-snapshot "$WORKBENCH_SNAP" \
-              --output exports/plots/metadata/resource_audit_workbench.html
-          else
-            echo "analysis/metadata/resource_audit_workbench.py not present on this branch; skipping Product 4."
-          fi
-
       - name: Run DB Environment Drift Assessment & View Schema Guard
         run: |
           if [ -f "analysis/audit/db_environment_drift.py" ]; then
@@ -368,7 +309,10 @@ jobs:
               fi
               rm -f audit/output/env_fingerprints/production_fingerprint.json.bak
             fi
-            pixi run python analysis/audit/db_environment_drift.py --compare
+            pixi run python analysis/audit/db_environment_drift.py \
+              --compare \
+              --mode portal \
+              --portal-root exports/plots
             if [ -f "audit/output/drift_report.md" ]; then
               cp audit/output/drift_report.md exports/plots/audit/drift_report.md
             fi
@@ -376,40 +320,102 @@ jobs:
             echo "analysis/audit/db_environment_drift.py not present on this branch; skipping drift generator."
           fi
 
-      - name: Generate 5-Product Dashboard Gallery Index & Login Portal
+      - name: Compile Modular BioCirV Dashboard Suite (Shared-Asset Portal Mode)
         run: |
-          pixi run python scripts/generate_dashboard_gallery.py
+          if [ "${{ steps.source_mode.outputs.mode }}" = "live_db" ]; then
+            pixi run python analysis/dashboards/build_suite.py \
+              --sidecar data/insights/resource_ai_insights.json \
+              --recompute-sidecar \
+              --write-sidecar \
+              --mode portal \
+              --portal-root exports/plots \
+              --require-drift
+            if [ ! -s "exports/plots/metadata/dashboard_data_snapshot.json" ]; then
+              echo "::error::Expected live_db extraction to write non-empty exports/plots/metadata/dashboard_data_snapshot.json"
+              exit 1
+            fi
+            cp exports/plots/metadata/dashboard_data_snapshot.json audit/output/env_fingerprints/baseline_records_snapshot.json
+            {
+              echo "SNAPSHOT_PATH=audit/output/env_fingerprints/baseline_records_snapshot.json"
+              echo "LIVE_SNAPSHOT_EXTRACTED=true"
+            } >> "$GITHUB_ENV"
+          else
+            SIDECAR_FLAGS=""
+            if [ ! -s "data/insights/resource_ai_insights.json" ]; then
+              SIDECAR_FLAGS="--recompute-sidecar --write-sidecar"
+            fi
+            pixi run python analysis/dashboards/build_suite.py \
+              --from-snapshot "$SNAPSHOT_PATH" \
+              --sidecar data/insights/resource_ai_insights.json \
+              $SIDECAR_FLAGS \
+              --mode portal \
+              --portal-root exports/plots \
+              --require-drift
+          fi
 
       - name: Validate Generated HTML Dashboards & Inline JavaScript Bundles
         run: |
+          pixi run test-dashboard-js
           pixi run python -c '
-          import os, re, subprocess, tempfile
+          import glob, json, os, re, subprocess, tempfile
+          from pathlib import Path
 
-          expected = [
-              ("scripts/generate_dashboard_gallery.py", "exports/plots/index.html", 1.0),
-              ("scripts/generate_dashboard_gallery.py", "exports/plots/login.html", 1.0),
+          expected_html = [
+              ("exports/plots/index.html", 1.0),
+              ("exports/plots/login.html", 1.0),
+              ("exports/plots/audit/db_environment_drift_dashboard.html", 1.0),
+              ("exports/plots/metadata/resource_analysis_dashboard.html", 1.0),
+              ("exports/plots/metadata/resource_qc_outlier_dashboard.html", 1.0),
+              ("exports/plots/metadata/resource_explorer_dashboard.html", 1.0),
+              ("exports/plots/metadata/resource_audit_workbench.html", 1.0),
           ]
-          if os.path.exists("analysis/audit/db_environment_drift.py"):
-              expected.append(("analysis/audit/db_environment_drift.py", "exports/plots/audit/db_environment_drift_dashboard.html", 20.0))
-          if os.path.exists("analysis/metadata/resource_analysis_dashboard.py"):
-              expected.append(("analysis/metadata/resource_analysis_dashboard.py", "exports/plots/metadata/resource_analysis_dashboard.html", 20.0))
-              expected.append(("analysis/metadata/resource_analysis_dashboard.py", "exports/plots/metadata/resource_qc_outlier_dashboard.html", 20.0))
-          if os.path.exists("analysis/metadata/resource_explorer_dashboard.py"):
-              expected.append(("analysis/metadata/resource_explorer_dashboard.py", "exports/plots/metadata/resource_explorer_dashboard.html", 20.0))
-          if os.path.exists("analysis/metadata/resource_audit_workbench.py"):
-              expected.append(("analysis/metadata/resource_audit_workbench.py", "exports/plots/metadata/resource_audit_workbench.html", 20.0))
 
-          for _, path, min_kb in expected:
+          manifest_path = Path("exports/plots/assets/manifest.json")
+          assert manifest_path.is_file(), f"Missing portal asset manifest: {manifest_path}"
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          manifest_pages = manifest.get("pages")
+          assert isinstance(manifest_pages, dict) and len(manifest_pages) >= 6, (
+              f"Unexpected manifest pages: {list((manifest_pages or {}).keys())}"
+          )
+
+          js_assets = sorted(glob.glob("exports/plots/assets/*.js"))
+          assert js_assets, "No JavaScript bundles found under exports/plots/assets/*.js"
+          core_js_assets = [p for p in js_assets if os.path.basename(p).startswith("biocirv-core.")]
+          assert core_js_assets, "Missing exports/plots/assets/biocirv-core.<sha8>.js"
+          for core_p in core_js_assets:
+              core_kb = os.path.getsize(core_p) / 1024.0
+              assert core_kb > 20.0, f"biocirv-core JS unexpectedly small ({core_kb:.1f} KB): {core_p}"
+          for js_path in js_assets:
+              subprocess.run(["node", "--check", js_path], check=True)
+              print(f"Verified JS bundle {js_path} ({os.path.getsize(js_path) / 1024.0:.1f} KB) — OK")
+
+          def is_relative_url(u: str) -> bool:
+              u = u.strip()
+              if not u:
+                  return False
+              return not re.match(r"^(?:https?:|//|data:|blob:|javascript:|#)", u, re.I)
+
+          q = chr(34) + chr(39)
+          rel_stylesheet_re = re.compile(rf"\brel\s*=\s*[{q}]stylesheet[{q}]", re.I)
+          href_attr_re = re.compile(rf"\bhref\s*=\s*[{q}]([^{q}]+)[{q}]", re.I)
+          script_src_re = re.compile(rf"<script\b[^>]*\bsrc\s*=\s*[{q}]([^{q}]+)[{q}]", re.I)
+          bundle_url_re = re.compile(rf"\bdata-bundle-url\s*=\s*[{q}]([^{q}]+)[{q}]", re.I)
+
+          for path, min_kb in expected_html:
               assert os.path.exists(path), f"Missing generated dashboard: {path}"
               size_kb = os.path.getsize(path) / 1024.0
               assert size_kb > min_kb, f"Dashboard unexpectedly small ({size_kb:.1f} KB): {path}"
-              with open(path, "r", encoding="utf-8") as f:
-                  html = f.read()
+              html = Path(path).read_text(encoding="utf-8")
+              html_dir = Path(path).parent
+
               scripts = [
-                  s for s in re.findall(r"<script(?![^>]*\bsrc=)(?![^>]*application/json)[^>]*>(.*?)</script>", html, re.S | re.I)
-                  if s.strip()
+                  body
+                  for attrs, body in re.findall(r"<script\b([^>]*)>(.*?)</script>", html, re.S | re.I)
+                  if not re.search(r"\bsrc\s*=", attrs, re.I)
+                  and "application/json" not in attrs.lower()
+                  and body.strip()
               ]
-              for idx, block in enumerate(scripts):
+              for block in scripts:
                   with tempfile.NamedTemporaryFile("w", suffix=".js", delete=False, encoding="utf-8") as tmp:
                       tmp.write(block)
                       tmp_path = tmp.name
@@ -417,7 +423,30 @@ jobs:
                       subprocess.run(["node", "--check", tmp_path], check=True)
                   finally:
                       os.remove(tmp_path)
-              print(f"Verified {path} ({size_kb:.1f} KB, {len(scripts)} inline script block(s)) — OK")
+
+              refs = []
+              for link_tag in re.findall(r"<link\b[^>]*>", html, re.I):
+                  if rel_stylesheet_re.search(link_tag):
+                      m = href_attr_re.search(link_tag)
+                      if m and is_relative_url(m.group(1)):
+                          refs.append(("stylesheet", m.group(1)))
+              for src_val in script_src_re.findall(html):
+                  if is_relative_url(src_val):
+                      refs.append(("script", src_val))
+              for bundle_val in bundle_url_re.findall(html):
+                  if is_relative_url(bundle_val):
+                      refs.append(("data-bundle-url", bundle_val))
+
+              for ref_kind, rel_ref in refs:
+                  clean_rel = rel_ref.split("?", 1)[0].split("#", 1)[0]
+                  resolved = (html_dir / clean_rel).resolve()
+                  assert resolved.is_file() and resolved.stat().st_size > 0, (
+                      f"{path}: broken or empty {ref_kind} reference {rel_ref!r} -> {resolved}"
+                  )
+
+              print(
+                  f"Verified {path} ({size_kb:.1f} KB, {len(scripts)} inline script(s), {len(refs)} local asset ref(s)) — OK"
+              )
           '
 
       - name: Publish Drift Summary to GitHub Step Summary
@@ -452,7 +481,7 @@ jobs:
           LATEST_URI="gs://${DASHBOARDS_BUCKET}/dashboards/${DASHBOARDS_ENV}/latest"
           echo "Publishing dashboards to ${DATED_URI}/ and ${LATEST_URI}/ ..."
           gcloud storage rsync --recursive --checksums-only exports/plots/ "${DATED_URI}/"
-          gcloud storage rsync --recursive --checksums-only exports/plots/ "${LATEST_URI}/"
+          gcloud storage rsync --recursive --checksums-only --delete-unmatched-destination-objects exports/plots/ "${LATEST_URI}/"
           if [ "${{ steps.source_mode.outputs.mode }}" = "live_db" ]; then
             GCS_SNAP_BASE="gs://${DASHBOARDS_BUCKET}/snapshots/${DASHBOARDS_ENV}/latest"
             if [ "${LIVE_SNAPSHOT_EXTRACTED:-false}" = "true" ] && [ -s "exports/plots/metadata/dashboard_data_snapshot.json" ]; then
@@ -489,11 +518,14 @@ jobs:
           path: |
             exports/plots/index.html
             exports/plots/login.html
+            exports/plots/assets/**
             exports/plots/audit/db_environment_drift_dashboard.html
+            exports/plots/audit/*.json
             exports/plots/metadata/resource_analysis_dashboard.html
             exports/plots/metadata/resource_qc_outlier_dashboard.html
             exports/plots/metadata/resource_explorer_dashboard.html
             exports/plots/metadata/resource_audit_workbench.html
+            exports/plots/metadata/*.json
             audit/output/drift_report.md
             audit/output/env_fingerprints/*_fingerprint.json
 

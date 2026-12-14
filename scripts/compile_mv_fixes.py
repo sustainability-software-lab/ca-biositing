@@ -49,6 +49,10 @@ from ca_biositing.datamodels.biocirv_public_views import (
     mv_resources,
     mv_analytical_summary,
     mv_parameters,
+    mv_landiq_biomass_hex,
+)
+from ca_biositing.datamodels.biocirv_public_views.mv_landiq_biomass_hex import (
+    MV_LANDIQ_BIOMASS_HEX_INDEXES,
 )
 
 # Define views with their metadata and index requirements
@@ -227,6 +231,13 @@ VIEWS = [
             "CREATE INDEX idx_mv_biocirv_parameters_analysis_type ON biocirv_public.mv_parameters (analysis_type)",
         ],
     },
+    {
+        "name": "mv_landiq_biomass_hex",
+        "schema": "biocirv_public",
+        "expr": mv_landiq_biomass_hex,
+        "indexes": list(MV_LANDIQ_BIOMASS_HEX_INDEXES),
+        "depends_on": [("data_portal", "mv_biomass_volume_estimate")],
+    },
 ]
 
 
@@ -264,12 +275,50 @@ def generate_migration_content(
     """Generate the complete migration file content."""
 
     selected_views = (
-        VIEWS
+        list(VIEWS)
         if schema_filter == "all"
         else [v for v in VIEWS if v["schema"] == schema_filter]
     )
     if not selected_views:
         raise ValueError(f"No views matched schema filter: {schema_filter}")
+
+    # Expand selected_views with any cross-schema dependent views that would be
+    # dropped by `DROP MATERIALIZED VIEW ... CASCADE`, then topologically sort
+    # so upstream dependencies are always created before (and dropped after)
+    # their dependents regardless of declaration order in VIEWS.
+    selected_keys = {(v["schema"], v["name"]) for v in selected_views}
+    added = True
+    while added:
+        added = False
+        for v in VIEWS:
+            key = (v["schema"], v["name"])
+            if key in selected_keys:
+                continue
+            deps = v.get("depends_on", [])
+            if any(dep in selected_keys for dep in deps):
+                selected_views.append(v)
+                selected_keys.add(key)
+                added = True
+
+    ordered_views: List[Dict[str, Any]] = []
+    placed: set[tuple[str, str]] = set()
+    remaining = list(selected_views)
+    while remaining:
+        progressed = False
+        next_remaining = []
+        for v in remaining:
+            deps_in_scope = [d for d in v.get("depends_on", []) if d in selected_keys]
+            if all(d in placed for d in deps_in_scope):
+                ordered_views.append(v)
+                placed.add((v["schema"], v["name"]))
+                progressed = True
+            else:
+                next_remaining.append(v)
+        if not progressed:
+            cycle_keys = [(v["schema"], v["name"]) for v in next_remaining]
+            raise ValueError(f"Circular view dependency detected: {cycle_keys}")
+        remaining = next_remaining
+    selected_views = ordered_views
 
     target_schemas = list(dict.fromkeys(v["schema"] for v in selected_views))
 

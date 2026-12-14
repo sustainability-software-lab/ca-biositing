@@ -17,16 +17,34 @@ $\text{RSD}_{\text{between}}$), outlier screening (`Dixon's Q`, `RSD > 20%`,
 
 ## 1. Architecture & Modular Dashboard Suite Overview
 
-All dashboards in the suite are generated reproducibly by standalone Python CLI
-scripts that query the PostgreSQL database (`ca_biositing.datamodels.database`)
-or an offline snapshot (`--from-snapshot`), compute statistical & AI insights
-into a versioned JSON sidecar (`data/insights/resource_ai_insights.json`), and
-embed a compressed dictionary-encoded payload directly into self-contained
-`.html` files that open in any browser (Safari, Chrome, Edge, Firefox) via
-`file://` or HTTP without a backend server.
+All dashboards in the suite share the modular `analysis/dashboards/` compiler
+package (`compiler.py`, `constants.py`, `replicate_keys.py`, `build_suite.py`,
+`templates/`, and `static/`) and support **dual-mode compilation** from the same
+Jinja2 templates and UMD CSS/JS modules:
+
+- **`mode="portal"` (default in `analysis/dashboards/build_suite.py`, Pixi
+  `refresh-dashboards` / `build-dashboard-suite`, and CI/GCS deployments)**:
+  Emits lightweight HTML shells (`< 100 KB`, typically `~20–85 KB`),
+  content-hashed shared core and page-specific assets under
+  `exports/plots/assets/` (`biocirv-core.<sha8>.css`, `biocirv-core.<sha8>.js`,
+  `<page_id>.<sha8>.{css,js}`, and `assets/manifest.json`), a single shared
+  `metadata/dashboard_bundle.<sha8>.json` across Pages 1, 2, and 3, RBAC-aligned
+  `metadata/workbench_payload.<sha8>.json` (Product 4) and admin-only
+  `audit/drift_payload.<sha8>.json` (Product 5), a 100% self-contained
+  `login.html`, and automatic stale hashed asset pruning
+  (`--prune-stale-assets`). FastAPI (`/v1/dashboards/*`) serves hashed
+  `.<sha8>.{js,css,json}` assets with
+  `Cache-Control: private, max-age=31536000, immutable` and `.html` /
+  `manifest.json` with `Cache-Control: private, no-cache`.
+- **`mode="standalone"` (default when invoking single-script generator CLIs
+  directly or exporting collaborator `.html` slices)**: Inlines all CSS, UMD JS,
+  and safely escaped JSON data (`window.__BIOCIRV_INLINE_BUNDLE__`) into a
+  single self-contained `.html` file that opens offline via `file://` in any
+  browser without a backend server.
 
 | Suite Page / Asset                                          | Generator Script                                   | Output HTML / File Path                                     | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | :---------------------------------------------------------- | :------------------------------------------------- | :---------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Unified Portal Suite Builder**                            | `analysis/dashboards/build_suite.py`               | `exports/plots/**` (`assets/manifest.json` + all 7 HTMLs)   | Single-pass orchestrator compiling Pages 1–3 (1 shared `metadata/dashboard_bundle.<sha8>.json`), Product 4 (`metadata/workbench_payload.<sha8>.json`), Product 5 (`audit/drift_payload.<sha8>.json` when fingerprints exist), `index.html`, and self-contained `login.html`, with stale hashed asset pruning.                                                                                                                                                     |
 | **AI & Statistical Insights Sidecar**                       | `analysis/metadata/resource_insights_engine.py`    | `data/insights/resource_ai_insights.json`                   | Mines free-text bench notes (`observation.note`, `experiment.note`, `prepared_sample.note`, `field_sample.note`), computes within-group ($\text{RSD}_{\text{within}}$) vs. method-stratified between-group ($\text{RSD}_{\text{between}}$, $\text{SD}_{\text{between}}$) replicate precision, runs 3-test outlier screening (`Dixon's Q` guarded by $\text{RSD} \ge 10\%$, `RSD > 20%`, `>3×SD_pooled`), and computes proximate mass-balance closure (`95–105%`). |
 | **Page 1: Resource Characterization & AI Brief**            | `analysis/metadata/resource_analysis_dashboard.py` | `exports/plots/metadata/resource_analysis_dashboard.html`   | Clean, focused single-resource characterization dashboard with sticky left filter sidebar, 10 individual analytical domain pills, KPI cards, proximate mass-balance closure parity with `mv_biomass_proximate_data.py`, and contextual `"👁 Show me"` flag mini-plots.                                                                                                                                                                                             |
 | **Page 2: Statistical Snapshot (QC, Outliers & Lab Notes)** | `analysis/metadata/resource_analysis_dashboard.py` | `exports/plots/metadata/resource_qc_outlier_dashboard.html` | Dedicated statistical quality control & audit workspace featuring within-group vs. method-stratified between-group RSD/SD scatter/ratio charts, 10 individual domain filter pills, interactive outlier screening table (`Dixon's Q` guarded by $\text{RSD} \ge 10\%$, `RSD > 20%`, `>3×SD_pooled`), mined bench notes audit trail, and `"👁 Show me"` flag mini-plots.                                                                                             |
@@ -37,28 +55,37 @@ embed a compressed dictionary-encoded payload directly into self-contained
 
 ## 2. One-Command Workflow (Pixi Tasks)
 
-To refresh the entire suite from the live local PostgreSQL database
-(`localhost:5432`):
+To query live local PostgreSQL (`localhost:5432`) once, recompute the AI
+insights sidecar, and compile the entire suite in shared-asset `portal` mode:
 
 ```bash
-# Refresh AI insights sidecar + all modular HTML dashboards + gallery index
+# Single-pass live DB extraction + AI insights sidecar + full portal suite build
 pixi run refresh-dashboards
+
+# Compile the modular suite in shared-asset portal mode using existing sidecar if present
+pixi run build-dashboard-suite
+
+# Run Node.js unit tests for modular dashboard JS components
+pixi run test-dashboard-js
 ```
 
-Or run individual steps via Pixi tasks:
+Or run individual standalone generator scripts via Pixi tasks:
 
 ```bash
 # Step 1: Recompute statistical outlier screening, RSD variance decomposition, and bench-note synthesis
 pixi run refresh-resource-insights
 
-# Step 2: Regenerate Page 1 (Characterization & AI Brief) + Page 2 (Statistical QC & Lab Notes Audit)
+# Step 2: Regenerate standalone Page 1 (Characterization & AI Brief) + Page 2 (Statistical QC & Lab Notes Audit)
 pixi run build-resource-analysis-dashboard
 
-# Step 3: Regenerate Page 3 (Multi-Resource Side-by-Side Canvas Explorer)
+# Step 3: Regenerate standalone Page 3 (Multi-Resource Side-by-Side Canvas Explorer)
 pixi run build-resource-explorer-dashboard
 
-# Step 4: Regenerate Unified Gallery
-pixi run python scripts/generate_dashboard_gallery.py
+# Step 4: Regenerate standalone Product 4 (QC Audit Workbench)
+pixi run build-resource-audit-workbench
+
+# Step 5: Regenerate Unified Gallery
+pixi run update-gallery
 ```
 
 ## 3. Single-Pass Live Extraction & Snapshot Execution Mode (`--from-snapshot`)
@@ -68,35 +95,26 @@ pixi run python scripts/generate_dashboard_gallery.py
 When refreshing against a live PostgreSQL instance or Cloud SQL Auth Proxy
 tunnel (such as Staging `:5434` via `biocirv_readonly` during the nightly
 `0 9 * * *` cron, post-ETL `workflow_run`, or
-`gh workflow run dashboard-artifacts.yml -f data_source=live_db`), extract the
-database payload **once** via `resource_explorer_dashboard.py` and feed that
-snapshot into the remaining generators and insights sidecar:
+`gh workflow run dashboard-artifacts.yml -f data_source=live_db`),
+`analysis/dashboards/build_suite.py` extracts the database payload **once**,
+writes `exports/plots/metadata/dashboard_data_snapshot.json`, recomputes
+`data/insights/resource_ai_insights.json`, and compiles all 5 products, gallery,
+and login portal in shared-asset `portal` mode:
 
 ```bash
-# 1. Single-pass live SQL extraction + Page 3 HTML build (writes exports/plots/metadata/dashboard_data_snapshot.json)
-pixi run python analysis/metadata/resource_explorer_dashboard.py \
-  --output-dir exports/plots/metadata
+# 1. Single-pass live SQL extraction + insights sidecar + full shared-asset portal build
+pixi run python analysis/dashboards/build_suite.py \
+  --sidecar data/insights/resource_ai_insights.json \
+  --recompute-sidecar \
+  --write-sidecar \
+  --mode portal \
+  --portal-root exports/plots \
+  --require-drift
 cp exports/plots/metadata/dashboard_data_snapshot.json \
   audit/output/env_fingerprints/baseline_records_snapshot.json
 
-# 2. Recompute deterministic insights sidecar & build Pages 1 & 2 from the extracted snapshot
-pixi run python analysis/metadata/resource_insights_engine.py \
-  --from-snapshot audit/output/env_fingerprints/baseline_records_snapshot.json \
-  --output data/insights/resource_ai_insights.json
-
-pixi run python analysis/metadata/resource_analysis_dashboard.py \
-  --from-snapshot audit/output/env_fingerprints/baseline_records_snapshot.json \
-  --sidecar data/insights/resource_ai_insights.json \
-  --write-sidecar \
-  --output-dir exports/plots/metadata
-
-# 3. Build Product 4 (Resource QC & Data Audit Workbench) from the same snapshot
-pixi run python analysis/metadata/resource_audit_workbench.py \
-  --from-snapshot audit/output/env_fingerprints/baseline_records_snapshot.json \
-  --output exports/plots/metadata/resource_audit_workbench.html
-
-# 4. Write the verified snapshot and freshly computed sidecar back to GCS (CI live_db mode)
-gcloud storage cp audit/output/env_fingerprints/baseline_records_snapshot.json \
+# 2. Write the verified snapshot and freshly computed sidecar back to GCS (CI live_db mode)
+gcloud storage cp exports/plots/metadata/dashboard_data_snapshot.json \
   gs://biocirv-staging-dashboards/snapshots/staging/latest/baseline_records_snapshot.json
 gcloud storage cp data/insights/resource_ai_insights.json \
   gs://biocirv-staging-dashboards/snapshots/staging/latest/resource_ai_insights.json
@@ -105,26 +123,24 @@ gcloud storage cp data/insights/resource_ai_insights.json \
 ### Offline / Snapshot-Only Execution Mode (`--from-snapshot`)
 
 When running inside a sandboxed environment, on `push` to `main` /
-`pull_request` CI (`mode=snapshot`), or when PostgreSQL is offline, all
-generator scripts support `--from-snapshot <path_to_db_snapshot.json>`:
+`pull_request` CI (`mode=snapshot`), or when PostgreSQL is offline, pass
+`--from-snapshot <path_to_db_snapshot.json>` to `build_suite.py` (for shared
+`portal` mode or `standalone` mode) or to any individual generator CLI:
 
 ```bash
-# 1. Recompute data/insights/resource_ai_insights.json from snapshot
-python3 analysis/metadata/resource_insights_engine.py \
-  --from-snapshot scratch/db_snapshot.json \
-  --output data/insights/resource_ai_insights.json
-
-# 2. Build Page 1 (resource_analysis_dashboard.html) & Page 2 (resource_qc_outlier_dashboard.html)
-python3 analysis/metadata/resource_analysis_dashboard.py \
+# Build the full suite in shared-asset portal mode from an offline snapshot
+pixi run python analysis/dashboards/build_suite.py \
   --from-snapshot scratch/db_snapshot.json \
   --sidecar data/insights/resource_ai_insights.json \
-  --write-sidecar \
-  --output-dir exports/plots/metadata
+  --mode portal \
+  --portal-root exports/plots
 
-# 3. Build Page 3 (resource_explorer_dashboard.html)
-python3 analysis/metadata/resource_explorer_dashboard.py \
+# Or build standalone single-file HTML dashboards directly
+pixi run python analysis/dashboards/build_suite.py \
   --from-snapshot scratch/db_snapshot.json \
-  --output-dir exports/plots/metadata
+  --sidecar data/insights/resource_ai_insights.json \
+  --mode standalone \
+  --portal-root exports/plots
 ```
 
 ## 4. Multi-Resource Collaborator Slice `.html` & `.csv` Exporter
@@ -265,9 +281,11 @@ pixi run python analysis/metadata/resource_analysis_dashboard.py \
      `resource_explorer_dashboard.py` accept `--output <file.html>` for clean
      single-file/temporary generation.
 6. **JavaScript Validation**:
-   - Whenever modifying inline `<script>` templates in the Python generators,
-     always extract the generated `<script>` block and run `node --check` to
-     verify zero syntax errors.
+   - Whenever modifying modular UMD JavaScript files under
+     `analysis/dashboards/static/js/` or Jinja2 templates under
+     `analysis/dashboards/templates/`, run `pixi run test-dashboard-js`
+     (`node --test tests/dashboards_js/`) and verify every emitted `.js` bundle
+     and inline `<script>` block passes `node --check` with zero syntax errors.
 7. **Zero Synthetic or Fallback Data Rendered to Users**:
    - Never hardcode demo resources (e.g., `"almond hulls"`), synthetic record
      IDs, or fallback proximate percentages in any dashboard renderer, popover,

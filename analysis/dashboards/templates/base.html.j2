@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html
+  lang="en"
+  data-theme="{{ default_theme | default('dark') }}"
+  data-user-theme="{{ default_theme | default('dark') }}"
+  {%- if mode == 'portal' and bundle_rel_url %}
+  data-bundle-url="{{ bundle_rel_url }}"
+  {%- endif %}
+>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{ page_title | default('BioCirV Dashboard') }}</title>
+  <script>
+    (function () {
+      try {
+        var stored =
+          window.localStorage.getItem("biocirv_theme") ||
+          window.localStorage.getItem("biocirv_workbench_theme");
+        var fallback =
+          document.documentElement.getAttribute("data-theme") || "dark";
+        var active =
+          stored === "light" || stored === "dark" ? stored : fallback;
+        document.documentElement.setAttribute("data-theme", active);
+        document.documentElement.setAttribute("data-user-theme", active);
+      } catch (_err) {
+        /* localStorage unavailable in restricted context */
+      }
+    })();
+  </script>
+  {%- if include_plotly and plotly_cdn_url %}
+  <script src="{{ plotly_cdn_url }}"></script>
+  {%- endif %}
+  {%- if mode == 'portal' %}
+  {%- for css_url in css_urls | default([]) %}
+  <link rel="stylesheet" href="{{ css_url }}" />
+  {%- endfor %}
+  {%- elif inline_css %}
+  <style>
+{{ inline_css | safe }}
+  </style>
+  {%- endif %}
+  {%- block head_extra %}{% endblock %}
+</head>
+<body{% block body_attrs %}{% endblock %}>
+  {%- block top_nav %}{% endblock %}
+  {%- block content %}{% endblock %}
+  {%- block modals %}{% endblock %}
+  {%- if inline_bundle_json is defined and inline_bundle_json is not none %}
+  <script id="biocirv-inline-bundle">window.__BIOCIRV_INLINE_BUNDLE__ = {{ inline_bundle_json | safe }};</script>
+  {%- endif %}
+  {%- if mode == 'portal' %}
+  {%- for js_url in js_urls | default([]) %}
+  <script defer src="{{ js_url }}"></script>
+  {%- endfor %}
+  {%- elif inline_js %}
+  <script>
+{{ inline_js | safe }}
+  </script>
+  {%- endif %}
+  {%- block scripts_extra %}{% endblock %}
+</body>
+</html>

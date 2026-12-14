@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html
+  lang="en"
+  data-theme="{{ default_theme | default('dark') }}"
+  data-user-theme="{{ default_theme | default('dark') }}"
+  {%- if mode == 'portal' and bundle_rel_url %}
+  data-bundle-url="{{ bundle_rel_url }}"
+  {%- endif %}
+>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BioCirV — {{ title_prefix }} Statistical QC, Replicate Precision &amp; Lab Notes Audit (Page 2)</title>
+  <script>
+    (function () {
+      try {
+        var stored =
+          window.localStorage.getItem("biocirv_theme") ||
+          window.localStorage.getItem("biocirv_workbench_theme");
+        var fallback =
+          document.documentElement.getAttribute("data-theme") || "dark";
+        var active =
+          stored === "light" || stored === "dark" ? stored : fallback;
+        document.documentElement.setAttribute("data-theme", active);
+        document.documentElement.setAttribute("data-user-theme", active);
+      } catch (_err) {
+        /* localStorage unavailable in restricted context */
+      }
+    })();
+  </script>
+  {%- if include_plotly and plotly_cdn_url %}
+  <script src="{{ plotly_cdn_url }}"></script>
+  {%- endif %}
+  <script src="{{ tailwind_cdn_url }}"></script>
+  {%- if mode == 'portal' %}
+  {%- for css_url in css_urls | default([]) %}
+  <link rel="stylesheet" href="{{ css_url }}" />
+  {%- endfor %}
+  {%- elif inline_css %}
+  <style>
+{{ inline_css | safe }}
+  </style>
+  {%- endif %}
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased p-3 sm:p-5" data-char-page-filename="{{ char_page_filename }}">
+  <div class="max-w-7xl mx-auto space-y-4">
+
+    <!-- Shared Modular Suite Navigation Bar -->
+    <nav class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-3.5 py-2.5 shadow-sm flex flex-wrap items-center justify-between gap-2 text-xs">
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="font-bold uppercase tracking-wider text-[var(--muted-foreground)] mr-1">BioCirV Suite:</span>
+        <a id="nav-page-char" href="{{ char_page_filename }}" class="px-3 py-1.5 rounded-lg font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:border-[var(--primary)] transition">
+          1. Characterization &amp; AI Brief
+        </a>
+        <a id="nav-page-qc" href="resource_qc_outlier_dashboard.html" class="px-3 py-1.5 rounded-lg font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] shadow-sm flex items-center gap-1.5">
+          <span>2. Statistical Snapshot</span>
+          <span id="nav-qc-badge" class="px-1.5 py-0.2 rounded-full text-[11px] font-mono bg-white/20"></span>
+        </a>
+        <a id="nav-page-explorer" href="resource_explorer_dashboard.html" class="px-3 py-1.5 rounded-lg font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:border-[var(--primary)] transition">
+          3. Data Visualizer
+        </a>
+        <a id="nav-page-drift" href="../audit/db_environment_drift_dashboard.html" class="px-3 py-1.5 rounded-lg font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:border-[var(--primary)] transition">
+          4. DB Environment Drift
+        </a>
+        <a id="nav-page-workbench" href="/v1/dashboards/metadata/resource_audit_workbench.html" class="px-3 py-1.5 rounded-lg font-semibold badge-warn hover:opacity-90 transition">
+          ⚖️ QC Audit Workbench
+        </a>
+      </div>
+    </nav>
+
+    <!-- Workspace Container: Left Sticky Filter Sidebar + Right Main Content -->
+    <div class="flex flex-col lg:flex-row gap-4 items-start">
+      <!-- Left Sticky Filter Sidebar (280px) -->
+      <aside id="qc-sticky-filter-sidebar" class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 shadow-sm space-y-4 w-full lg:w-[280px]" style="width: 280px; position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; flex-shrink: 0;">
+        <div class="flex items-center justify-between border-b border-[var(--border)] pb-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-[var(--foreground)]">Filter Controls</h2>
+          <button id="btn-reset-filters" type="button" class="px-2 py-1 rounded text-[11px] font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:border-[var(--primary)]">
+            Reset
+          </button>
+        </div>
+
+        <!-- 1. Flag Filters -->
+        <div class="space-y-2.5 border-b border-[var(--border)] pb-3.5">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">Flag Filters</div>
+          <div class="space-y-1">
+            <label for="flt-sidebar-flag-type" class="block text-[11px] font-semibold text-[var(--muted-foreground)]">Flag Type:</label>
+            <select id="flt-sidebar-flag-type" class="w-full rounded-lg px-2.5 py-1.5 text-xs font-semibold border border-[var(--border)] bg-[var(--background)]">
+              <option value="all_groups">All Replicate Groups</option>
+              <option value="rsd_le_20">RSD &le; 20% Only (Hide High RSD)</option>
+              <option value="flagged" selected>Active Flagged Only</option>
+              <option value="dixon">Dixon's Q Outlier</option>
+              <option value="rsd20">High RSD &gt; 20%</option>
+              <option value="sd3x">&gt;3&times;SD_pooled</option>
+              <option value="proximate_sum">Proximate Sum (Outside 95–105%)</option>
+              <option value="identical">Identical Replicates</option>
+            </select>
+          </div>
+          <div class="space-y-1">
+            <label for="flt-portal-qc" class="block text-[11px] font-semibold text-[var(--muted-foreground)]">QC / Portal Filter:</label>
+            <select id="flt-portal-qc" class="w-full rounded-lg px-2.5 py-1.5 text-xs font-semibold border border-[var(--primary)]/50 bg-[var(--background)]">
+              <option value="qc_pass" selected>qc_pass = pass Only (Unquarantined)</option>
+              <option value="all">All Statuses &amp; QC (Raw + Pass/Fail)</option>
+              <option value="portal_compliant">Portal Compliant Only (qc_pass=pass &amp; Active)</option>
+              <option value="qc_fail">qc_pass = fail Only (Quarantined)</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- 2. Choose an Analysis Type -->
+        <div class="space-y-2 border-b border-[var(--border)] pb-3.5">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">Choose an Analysis Type</div>
+          <div class="flex flex-wrap gap-1.5" id="domain-pills"></div>
+        </div>
+
+        <!-- 3. Additional Filters -->
+        <div class="space-y-2.5">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-[var(--primary)]">Additional Filters</div>
+
+          <label class="flex items-start gap-2 text-xs font-semibold text-[var(--foreground)] cursor-pointer select-none bg-[var(--background)] p-2 rounded-lg border border-[var(--border)]" title="Suppress outlier flags on low-abundance elemental data (<100 ppm for ICP/XRF) and trace sugars (<0.5% dw or <0.5 g/L)">
+            <input id="chk-suppress-trace" type="checkbox" checked class="mt-0.5 rounded border-[var(--border)] text-[var(--primary)]" />
+            <span class="flex-1 leading-snug">
+              Suppress Low-Abundance Trace Flags (&lt;100 ppm ICP/XRF, &lt;0.5% wt)
+              <span id="sidebar-suppressed-count-badge" class="ml-1 px-1.5 py-0.2 rounded-full text-[10px] font-mono badge-info">0 suppressed</span>
+            </span>
+          </label>
+
+          <label class="flex items-center gap-2 text-xs font-semibold text-[var(--foreground)] cursor-pointer select-none bg-[var(--background)] p-2 rounded-lg border border-[var(--border)]">
+            <input id="chk-sidebar-blind-mode" type="checkbox" class="rounded border-[var(--border)] text-[var(--primary)]" />
+            <span>Blind / Anonymize Analysts</span>
+          </label>
+
+          <div class="space-y-1">
+            <label for="sidebar-search-input" class="block text-[11px] font-semibold text-[var(--muted-foreground)]">Keyword Search:</label>
+            <input id="sidebar-search-input" type="text" placeholder="Search sample, parameter, note..." class="w-full rounded-lg px-2.5 py-1.5 text-xs border border-[var(--border)] bg-[var(--background)]" />
+          </div>
+
+          <div id="resource-switcher-wrap" class="space-y-1">
+            <label for="flt-resource" class="block text-[11px] font-bold uppercase tracking-wider text-[var(--muted-foreground)]">Resource:</label>
+            <div class="flex items-center gap-1">
+              <button id="btn-prev-res" type="button" class="px-2 py-1 rounded-lg text-xs font-bold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">&larr;</button>
+              <select id="flt-resource" class="flex-1 min-w-0 rounded-lg px-2 py-1.5 text-xs font-bold border"></select>
+              <button id="btn-next-res" type="button" class="px-2 py-1 rounded-lg text-xs font-bold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)]">&rarr;</button>
+            </div>
+          </div>
+
+          <div class="space-y-1">
+            <label for="flt-prepared-sample" class="block text-[11px] font-semibold text-[var(--muted-foreground)]">Sample:</label>
+            <select id="flt-prepared-sample" class="w-full rounded-lg px-2.5 py-1.5 text-xs font-medium border"></select>
+          </div>
+
+          <div class="space-y-1">
+            <label for="flt-experiment" class="block text-[11px] font-semibold text-[var(--muted-foreground)]">Experiment:</label>
+            <select id="flt-experiment" class="w-full rounded-lg px-2.5 py-1.5 text-xs font-medium border"></select>
+          </div>
+
+          <div class="space-y-1.5 bg-[var(--background)] p-2 rounded-lg border border-[var(--border)]">
+            <div class="flex items-center justify-between">
+              <label for="flt-date-type" class="text-[11px] font-semibold text-[var(--muted-foreground)]">Date:</label>
+              <button id="flt-date-clear" type="button" title="Clear date filter" class="hidden px-1.5 py-0.5 rounded text-[10px] font-bold badge-warn hover:opacity-80">✕</button>
+            </div>
+            <select id="flt-date-type" class="w-full rounded px-1.5 py-0.5 text-xs font-medium border border-[var(--border)] bg-[var(--card)]">
+              <option value="any">Collection or Run Date</option>
+              <option value="collected">Collection Date Only</option>
+              <option value="run">Run / Prep Date Only</option>
+            </select>
+            <div class="flex items-center gap-1">
+              <input id="flt-from-date" type="date" min="2020-01-01" placeholder="2024-01-01" title="From Date (inclusive, defaults to 2024-01-01 when opened)" class="flex-1 min-w-0 rounded px-1.5 py-0.5 text-[11px] font-mono border border-[var(--border)] bg-[var(--card)]" />
+              <span class="text-xs text-[var(--muted-foreground)]">&rarr;</span>
+              <input id="flt-to-date" type="date" min="2020-01-01" placeholder="2024-01-01" title="To Date (inclusive)" class="flex-1 min-w-0 rounded px-1.5 py-0.5 text-[11px] font-mono border border-[var(--border)] bg-[var(--card)]" />
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Right Main Content Column -->
+      <div class="flex-1 min-w-0 space-y-4 w-full" style="flex: 1; min-width: 0;">
+        <!-- Header & Statistical Screening Controls -->
+        <header class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 sm:p-5 shadow-sm space-y-3.5">
+          <div class="flex flex-wrap items-start justify-between gap-4">
+            <div class="space-y-1 flex-1 min-w-[260px]">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></span>
+                <h1 id="hdr-title" class="text-lg sm:text-xl font-bold text-[var(--foreground)]">BioCirV — Statistical Replicate Precision &amp; Candidate Outlier Audit</h1>
+                <span id="hdr-code-badge" class="px-2.5 py-0.5 text-xs font-semibold rounded-full bg-[var(--primary)] text-[var(--primary-foreground)] font-mono"></span>
+                <span id="hdr-portal-badge" class="px-2.5 py-0.5 text-xs font-semibold rounded-full"></span>
+                <span id="live-qc-overlay-badge" class="hidden px-2.5 py-0.5 text-xs font-semibold rounded-full badge-warn font-mono"></span>
+              </div>
+              <p id="hdr-desc" class="text-xs text-[var(--muted-foreground)]">
+                Two-sided Dixon's Q (&alpha;=0.05, n&ge;3), Within-Group vs. Between-Group RSD, &gt;3&times;SD<sub>pooled</sub> replicate screening, Portal/QC status filtering, and Analyst QC Decision-Making Workbench.
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2">
+              <button id="btn-refresh-qc-state" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--primary)]/50 hover:border-[var(--primary)] transition" title="Pull latest Stage 1 QC decisions from /v1/qc/decisions">
+                ↻ Refresh QC State
+              </button>
+              <button id="btn-anon-analyst" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90">
+                🔒 Hide Analysts
+              </button>
+              <button id="btn-theme-toggle" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90">
+                ☀️ Light Mode
+              </button>
+              <button id="btn-open-slice-modal" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--primary)]/50 hover:border-[var(--primary)]">
+                📤 Export Slice (.HTML)
+              </button>
+              <button id="btn-tray-to-workbench" type="button" onclick="window.sendSelectionTrayToWorkbench('pending')" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">
+                ⚖️ Export to Audit Workbench
+              </button>
+              <button id="btn-open-bug-modal" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:border-amber-500">
+                🐛 Report a Bug
+              </button>
+              <button id="btn-export-flagged-csv" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)] hover:opacity-90">
+                ⬇ Export Flagged Groups CSV
+              </button>
+              <button id="btn-download-records-csv" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--secondary)] text-[var(--secondary-foreground)] border border-[var(--border)] hover:opacity-90">
+                ⬇ Export Records CSV
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <!-- 5-Card Statistical Precision & QC KPI Strip -->
+        <section class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" id="qc-kpi-strip"></section>
+
+        <!-- Analyst QC Decision-Making & Export Workbench Banner -->
+        <section id="qc-decision-banner" class="bg-[var(--card)] border border-[var(--primary)]/50 rounded-xl p-3.5 shadow-sm"></section>
+
+        <!-- 5 Dedicated Audit Workbench Sub-Tabs -->
+        <div class="flex flex-wrap gap-1.5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-1.5 shadow-sm" id="qc-sub-tabs">
+          <button data-subtab="outliers" class="subtab-btn px-3.5 py-2 rounded-lg text-xs font-semibold bg-[var(--primary)] text-[var(--primary-foreground)]">1. Candidate Outlier Replicate Groups &amp; Decisions</button>
+          <button data-subtab="rsd" class="subtab-btn px-3.5 py-2 rounded-lg text-xs font-semibold text-[var(--muted-foreground)]">2. Within vs. Between-Group RSD Precision</button>
+          <button data-subtab="notes" class="subtab-btn px-3.5 py-2 rounded-lg text-xs font-semibold text-[var(--muted-foreground)]">3. Mined Lab &amp; Field Notes Audit</button>
+          <button data-subtab="explorer" class="subtab-btn px-3.5 py-2 rounded-lg text-xs font-semibold text-[var(--muted-foreground)]">4. Full Record Explorer &amp; Record Decisions</button>
+          <button data-subtab="review_queue" class="subtab-btn px-3.5 py-2 rounded-lg text-xs font-semibold text-[var(--muted-foreground)]">5. Review Queue &amp; Audit Ledger</button>
+        </div>
+
+        <!-- Dynamic Audit Workbench Container -->
+        <main id="qc-content" class="space-y-4"></main>
+      </div>
+    </div>
+
+  </div>
+
+
+  {% include "partials/modals_suite_shared.html.j2" %}
+  {%- if mode == 'portal' %}
+  <script>window.__BIOCIRV_DEFAULT_RESOURCE__ = {{ default_resource_json | safe }};</script>
+  <script id="biocirv-inline-bundle"></script>
+  {%- for js_url in js_urls | default([]) %}
+  <script defer src="{{ js_url }}"></script>
+  {%- endfor %}
+  {%- elif inline_js %}
+  <script>
+{%- if inline_bundle_json is defined and inline_bundle_json is not none %}
+    const BUNDLE = {{ inline_bundle_json | safe }};
+    const DEFAULT_RESOURCE = {{ default_resource_json | safe }};
+    window.__BIOCIRV_INLINE_BUNDLE__ = BUNDLE;
+    window.__BIOCIRV_DEFAULT_RESOURCE__ = DEFAULT_RESOURCE;
+{%- endif %}
+{{ inline_js | replace('<script id="biocirv-inline-bundle">', '#biocirv-inline-bundle') | safe }}
+  </script>
+  {%- endif %}
+</body>
+</html>

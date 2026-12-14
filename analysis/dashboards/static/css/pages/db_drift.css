@@ -1,0 +1,54 @@
+/* Product 5 — Multi-Environment PostgreSQL Drift Assessment page styles */
+
+:root,
+[data-theme="dark"],
+html[data-user-theme="dark"],
+body[data-user-theme="dark"] {
+  --bg-primary: #0f172a;
+  --background: #0f172a;
+  --card: #1e293b;
+  --content: #0f172a;
+  --purple-bg: #3b0764;
+  --purple-fg: #e9d5ff;
+  --purple-border: #9333ea;
+}
+
+[data-theme="light"],
+html[data-user-theme="light"],
+body[data-user-theme="light"] {
+  --bg-primary: #f1f5f9;
+  --background: #f1f5f9;
+  --card: #ffffff;
+  --content: #f8fafc;
+  --purple-bg: #f3e8ff;
+  --purple-fg: #6b21a8;
+  --purple-border: #d8b4fe;
+}
+
+/* prettier-ignore */
+.hidden { display: none !important; }
+
+.badge-purple {
+  background-color: var(--purple-bg);
+  color: var(--purple-fg);
+  border: 1px solid var(--purple-border);
+}
+
+.heat-cell {
+  transition:
+    transform 0.1s ease,
+    box-shadow 0.1s ease;
+  cursor: pointer;
+}
+
+.heat-cell:hover {
+  transform: scale(1.03);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  z-index: 10;
+  position: relative;
+}
+
+.heat-cell-selected {
+  outline: 2px solid var(--primary);
+  outline-offset: -1px;
+}

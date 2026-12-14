@@ -19,31 +19,72 @@ AVAILABLE_FLOWS = {
     "qualitative": "ca_biositing.pipeline.flows.qualitative.qualitative_etl_flow",
     "analysis_records": "ca_biositing.pipeline.flows.analysis_records.analysis_records_flow",
     "aim2_bioconversion": "ca_biositing.pipeline.flows.aim2_bioconversion.aim2_bioconversion_flow",
-    "landiq": "ca_biositing.pipeline.flows.landiq_etl.landiq_etl_flow",
+    # Temporarily disabled in master_flow
+    # "landiq": "ca_biositing.pipeline.flows.landiq_etl.landiq_etl_flow",
     "billion_ton": "ca_biositing.pipeline.flows.billion_ton_etl.billion_ton_etl_flow",
     # "field_sample": "ca_biositing.pipeline.flows.field_sample_etl.field_sample_etl_flow",
     # "prepared_sample": "ca_biositing.pipeline.flows.prepared_sample_etl.prepared_sample_etl_flow",
     "thermochem": "ca_biositing.pipeline.flows.thermochem_etl.thermochem_etl_flow",
-    # Infrastructure pipelines
-    "biodiesel_plants": "ca_biositing.pipeline.flows.biodiesel_plants.biodiesel_plants_flow",
-    "tomato_processors": "ca_biositing.pipeline.flows.tomato_processors.tomato_processors_flow",
-    "food_manufacturers_carb": "ca_biositing.pipeline.flows.food_manufacturers_carb.food_manufacturers_carb_flow",
-    "food_manufacturers_epa": "ca_biositing.pipeline.flows.food_manufacturers_epa.food_manufacturers_epa_flow",
-    "crude_oil_pipelines": "ca_biositing.pipeline.flows.crude_oil_pipelines.crude_oil_pipelines_flow",
-    "railways": "ca_biositing.pipeline.flows.railways.railways_flow",
-    "petroleum_pipelines": "ca_biositing.pipeline.flows.petroleum_pipelines.petroleum_pipelines_flow",
-    "biosolids_facilities": "ca_biositing.pipeline.flows.biosolids_facilities.biosolids_facilities_flow",
-    "cafo_manure_locations": "ca_biositing.pipeline.flows.cafo_manure_locations.cafo_manure_locations_flow",
-    "combustion_plants": "ca_biositing.pipeline.flows.combustion_plants.combustion_plants_flow",
-    "district_energy_systems": "ca_biositing.pipeline.flows.district_energy_systems.district_energy_systems_flow",
-    "ethanol_biorefineries": "ca_biositing.pipeline.flows.ethanol_biorefineries.ethanol_biorefineries_flow",
-    "food_processing_facilities": "ca_biositing.pipeline.flows.food_processing_facilities.food_processing_facilities_flow",
-    "landfills": "ca_biositing.pipeline.flows.landfills.landfills_flow",
-    "livestock_anaerobic_digesters": "ca_biositing.pipeline.flows.livestock_anaerobic_digesters.livestock_anaerobic_digesters_flow",
-    "msw_to_energy_anaerobic_digesters": "ca_biositing.pipeline.flows.msw_to_energy_anaerobic_digesters.msw_to_energy_anaerobic_digesters_flow",
-    "saf_and_renewable_diesel_plants": "ca_biositing.pipeline.flows.saf_and_renewable_diesel_plants.saf_and_renewable_diesel_plants_flow",
-    "wastewater_treatment_plants": "ca_biositing.pipeline.flows.wastewater_treatment_plants.wastewater_treatment_plants_flow",
+    # Infrastructure pipelines (temporarily disabled in master_flow; see #633)
+    # "biodiesel_plants": "ca_biositing.pipeline.flows.biodiesel_plants.biodiesel_plants_flow",
+    # "tomato_processors": "ca_biositing.pipeline.flows.tomato_processors.tomato_processors_flow",
+    # "food_manufacturers_carb": "ca_biositing.pipeline.flows.food_manufacturers_carb.food_manufacturers_carb_flow",
+    # "food_manufacturers_epa": "ca_biositing.pipeline.flows.food_manufacturers_epa.food_manufacturers_epa_flow",
+    # "crude_oil_pipelines": "ca_biositing.pipeline.flows.crude_oil_pipelines.crude_oil_pipelines_flow",
+    # "railways": "ca_biositing.pipeline.flows.railways.railways_flow",
+    # "petroleum_pipelines": "ca_biositing.pipeline.flows.petroleum_pipelines.petroleum_pipelines_flow",
+    # "biosolids_facilities": "ca_biositing.pipeline.flows.biosolids_facilities.biosolids_facilities_flow",
+    # "cafo_manure_locations": "ca_biositing.pipeline.flows.cafo_manure_locations.cafo_manure_locations_flow",
+    # "combustion_plants": "ca_biositing.pipeline.flows.combustion_plants.combustion_plants_flow",
+    # "district_energy_systems": "ca_biositing.pipeline.flows.district_energy_systems.district_energy_systems_flow",
+    # "ethanol_biorefineries": "ca_biositing.pipeline.flows.ethanol_biorefineries.ethanol_biorefineries_flow",
+    # "food_processing_facilities": "ca_biositing.pipeline.flows.food_processing_facilities.food_processing_facilities_flow",
+    # "landfills": "ca_biositing.pipeline.flows.landfills.landfills_flow",
+    # "livestock_anaerobic_digesters": "ca_biositing.pipeline.flows.livestock_anaerobic_digesters.livestock_anaerobic_digesters_flow",
+    # "msw_to_energy_anaerobic_digesters": "ca_biositing.pipeline.flows.msw_to_energy_anaerobic_digesters.msw_to_energy_anaerobic_digesters_flow",
+    # "saf_and_renewable_diesel_plants": "ca_biositing.pipeline.flows.saf_and_renewable_diesel_plants.saf_and_renewable_diesel_plants_flow",
+    # "wastewater_treatment_plants": "ca_biositing.pipeline.flows.wastewater_treatment_plants.wastewater_treatment_plants_flow",
 }
+
+@task(name="Verify Google Drive sharing")
+def verify_gdrive_sharing_task():
+    """Preflight check ensuring all extractor Google Sheets/Drive files are shared.
+
+    Advisory by default so non-Drive sub-flows (e.g., USDA, LandIQ, geography)
+    still run when a single sheet is unshared or local credentials are absent.
+    Set ``GDRIVE_PREFLIGHT_STRICT=1`` to fail the master flow immediately.
+    """
+    import os
+    from ca_biositing.pipeline.utils.gdrive_sharing_check import (
+        check_gdrive_sharing,
+        format_report,
+    )
+
+    logger = get_run_logger()
+    strict = os.getenv("GDRIVE_PREFLIGHT_STRICT", "").lower() in ("1", "true", "yes")
+    logger.info("Running Google Drive sharing preflight check...")
+
+    try:
+        result = check_gdrive_sharing()
+    except FileNotFoundError as exc:
+        logger.warning(f"Skipping Google Drive sharing preflight check: {exc}")
+        if strict:
+            raise
+        return
+    except Exception as exc:
+        logger.error(f"Google Drive sharing preflight check errored: {exc}")
+        if strict:
+            raise
+        return
+
+    report = format_report(result)
+    if not result.ok:
+        logger.error(report)
+        if strict:
+            raise RuntimeError(report)
+        return
+    logger.info(report)
+
 
 @task(name="Refresh materialized views", retries=3, retry_delay_seconds=30)
 def refresh_materialized_views_task():
@@ -69,6 +110,7 @@ def master_flow():
     """
     logger = get_run_logger()
     logger.info("Running master ETL flow...")
+    verify_gdrive_sharing_task()
     for flow_name, flow_path in AVAILABLE_FLOWS.items():
         try:
             logger.info(f"--- Running sub-flow: {flow_name} ---")

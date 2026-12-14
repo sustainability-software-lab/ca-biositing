@@ -343,7 +343,7 @@ def test_date_range_filtering_and_modal_closed_on_open(
 
 
 def test_build_github_bug_issue_url() -> None:
-    assert GITHUB_ISSUES_NEW_URL == "https://github.com/uw-ssec/ca-biositing/issues/new"
+    assert GITHUB_ISSUES_NEW_URL == "https://github.com/sustainability-software-lab/ca-biositing/issues/new"
     url = build_github_bug_issue_url(
         title="Dixon Q badge clipping on narrow viewport",
         category="UI / Chart Rendering Bug",
@@ -842,7 +842,7 @@ global.navigator = { clipboard: { writeText: async () => {} } };
           persisted: true,
           decision_id: 99,
           created_via_api: false,
-          issue_url: "https://github.com/uw-ssec/ca-biositing/issues/new?title=test"
+          issue_url: "https://github.com/sustainability-software-lab/ca-biositing/issues/new?title=test"
         })
       };
     }
@@ -880,7 +880,7 @@ global.navigator = { clipboard: { writeText: async () => {} } };
         assert 'id="btn-open-bug-modal"' in html_doc
         assert 'id="modal-report-bug"' in html_doc
         assert "Submit Issue" in html_doc
-        assert "sustainability-software-lab/ca-biositing" not in html_doc
+        assert "uw-ssec/ca-biositing" not in html_doc
         assert ".hidden { display: none !important; }" in html_doc
         scripts = re.findall(r"<script(?![^>]*src=)[^>]*>(.*?)</script>", html_doc, flags=re.S)
         assert scripts, f"{expected_label} missing inline script"
@@ -900,4 +900,4 @@ global.navigator = { clipboard: { writeText: async () => {} } };
         assert "PostgreSQL QC Ledger (ID #99)" in out["statusConfirm"], f"{expected_label} missing PostgreSQL confirmation"
         assert out["closedModal"] is True, f"{expected_label} #modal-report-bug did not close on submit"
         assert expected_label in out["diagText"]
-        assert "https://github.com/uw-ssec/ca-biositing/issues/new?" in out["openedUrl"]
+        assert "https://github.com/sustainability-software-lab/ca-biositing/issues/new?" in out["openedUrl"]

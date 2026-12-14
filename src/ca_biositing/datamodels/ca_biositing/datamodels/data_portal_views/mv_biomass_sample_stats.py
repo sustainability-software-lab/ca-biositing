@@ -21,7 +21,6 @@ from ca_biositing.datamodels.models.experiment_equipment.experiment import Exper
 from ca_biositing.datamodels.models.resource_information.resource import Resource
 from ca_biositing.datamodels.models.aim1_records.compositional_record import CompositionalRecord
 from ca_biositing.datamodels.models.aim1_records.proximate_record import ProximateRecord
-from ca_biositing.datamodels.models.aim1_records.ultimate_record import UltimateRecord
 from ca_biositing.datamodels.models.aim1_records.xrf_record import XrfRecord
 from ca_biositing.datamodels.models.aim1_records.icp_record import IcpRecord
 from ca_biositing.datamodels.models.aim1_records.calorimetry_record import CalorimetryRecord
@@ -58,7 +57,6 @@ def get_sample_stats_query(model):
 sample_queries = [
     get_sample_stats_query(CompositionalRecord),
     get_sample_stats_query(ProximateRecord),
-    get_sample_stats_query(UltimateRecord),
     get_sample_stats_query(XrfRecord),
     get_sample_stats_query(IcpRecord),
     get_sample_stats_query(CalorimetryRecord),

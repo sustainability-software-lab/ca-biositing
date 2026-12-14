@@ -1551,7 +1551,10 @@ def create_github_bug_issue(
     session: SessionDep,
 ) -> dict[str, Any]:
     """Create a GitHub issue via REST API when `GITHUB_TOKEN` is set, persist to `qc_review_decision`, and return a pre-filled issue URL."""
-    repo = os.getenv("GITHUB_REPO", "uw-ssec/ca-biositing").strip() or "uw-ssec/ca-biositing"
+    repo = (
+        os.getenv("GITHUB_REPO", "sustainability-software-lab/ca-biositing").strip()
+        or "sustainability-software-lab/ca-biositing"
+    )
     clean_title = payload.title.strip() or f"[Dashboard Bug] {payload.category} on {payload.page}"
     now = datetime.now(timezone.utc)
     now_iso = now.isoformat()
@@ -1623,6 +1626,10 @@ def create_github_bug_issue(
         try:
             with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310
                 resp_payload = json.loads(resp.read().decode("utf-8"))
+                if not isinstance(resp_payload, dict):
+                    raise ValueError(
+                        "Unexpected non-object response from GitHub Issues API (check GITHUB_REPO redirect)"
+                    )
                 created_via_api = True
                 raw_num = resp_payload.get("number")
                 issue_number = int(raw_num) if raw_num is not None else None
