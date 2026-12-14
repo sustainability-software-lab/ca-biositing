@@ -41,3 +41,9 @@ def test_private_schemas_are_not_granted_to_readonly(orchestrator):
     assert "'auth'" not in grant_array
     assert "REVOKE ALL ON SCHEMA %I FROM %I" in sql
     assert "private_schemas TEXT[] := ARRAY['auth']" in sql
+
+
+def test_public_schema_grants_usage_not_create_to_public(orchestrator):
+    sql = orchestrator.render_phase_sql("db_reset_wipe.sql")
+    assert "GRANT USAGE ON SCHEMA public TO public;" in sql
+    assert "GRANT ALL ON SCHEMA public TO public;" not in sql

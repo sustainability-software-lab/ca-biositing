@@ -56,6 +56,9 @@ jobs:
         run: pixi run -e deployment install-pulumi
 
       - name: Preview infrastructure changes
+        env:
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          MCP_GOOGLE_OAUTH_CONFIGURED: ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED }}
         run: pixi run -e deployment cloud-plan-direct
 
   # --- Compute image tag from docker-build completion or workflow_dispatch ---
@@ -125,12 +128,14 @@ jobs:
       - name: Install Pulumi CLI
         run: pixi run -e deployment install-pulumi
 
-      - name: Deploy infrastructure
+      - name: Deploy infrastructure (excluding webservice)
         env:
           IMAGE_TAG: ${{ needs.image-tag.outputs.image_tag }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          MCP_GOOGLE_OAUTH_CONFIGURED: ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED }}
           # When the production frontend URL is known, add:
           # CORS_ORIGINS: '["https://PRODUCTION_FRONTEND_URL"]'
-        run: pixi run -e deployment cloud-deploy-direct
+        run: pixi run -e deployment cloud-deploy-infra-direct
 
   run-migrations:
     name: Run Database Migrations
@@ -170,6 +175,8 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Authenticate to GCP
         uses: google-github-actions/auth@v3
@@ -182,6 +189,18 @@ jobs:
         with:
           pixi-version: v0.63.2
           environments: deployment
+
+      - name: Install Pulumi CLI
+        run: pixi run -e deployment install-pulumi
+
+      - name: Apply webservice template (Pulumi)
+        env:
+          IMAGE_TAG: ${{ needs.image-tag.outputs.image_tag }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          MCP_GOOGLE_OAUTH_CONFIGURED: ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED }}
+          # When the production frontend URL is known, add:
+          # CORS_ORIGINS: '["https://PRODUCTION_FRONTEND_URL"]'
+        run: pixi run -e deployment cloud-deploy-direct
 
       - name: Force new Cloud Run revisions
         env:

@@ -20,12 +20,12 @@ Operations for the GCP environments (staging and production). The `deployment` e
 | pixi.toml:392-393 | `[feature.cloud.activation]` runs `scripts/activate-gcloud.sh` |
 | pixi.toml:395-412 | `install-gcloud`, `install-pulumi`, cloud deps (postgresql, prefect>=3,<4, pulumi>=3,<4, pulumi-gcp, pulumi-random) |
 | pixi.toml:415-453 | Docker-wrapped variants: `cloud-bootstrap`, `cloud-build`, `cloud-plan`, `cloud-deploy`, `cloud-destroy`, `cloud-outputs`, `cloud-refresh`, `cloud-backup` (scripts/pulumi-docker.sh) |
-| pixi.toml:459-477 | Direct variants: `cloud-plan-direct`, `cloud-deploy-direct`, `cloud-refresh-direct`, `cloud-outputs-direct` -> `deployment/cloud/gcp/infrastructure/deploy.py` with `PULUMI_CONFIG_PASSPHRASE=""` |
+| pixi.toml:459-477 | Direct variants: `cloud-plan-direct`, `cloud-deploy-direct`, `cloud-deploy-infra-direct` (`up-infra`: excludes the webservice), `cloud-refresh-direct`, `cloud-outputs-direct` -> `deployment/cloud/gcp/infrastructure/deploy.py` with `PULUMI_CONFIG_PASSPHRASE=""` |
 | pixi.toml:479-495 | CI tasks: `cloud-migrate-ci` (scripts/cloud-migrate-ci.sh), `cloud-update-services` (scripts/cloud-update-services.sh), `cloud-validate`, `cloud-trigger-etl` (scripts/cloud-trigger-etl.sh) |
 | deployment/cloud/gcp/infrastructure/ | Pulumi program (cloud_run.py, cloud_sql.py, iam.py, wif.py, storage.py, networking.py, its own config.py) |
 
 ## How it works
-- Preview/deploy: `cloud-plan-direct` runs on PRs in `deploy-staging.yml`; `cloud-deploy-direct` runs in the deploy jobs after the Docker build succeeds (see architecture/tooling-ci-workflows).
+- Preview/deploy: `cloud-plan-direct` runs on PRs in `deploy-staging.yml`; `cloud-deploy-infra-direct` runs in `deploy-infrastructure` and `cloud-deploy-direct` in `update-services`, after migrations, in the deploy jobs after the Docker build succeeds (see architecture/tooling-ci-workflows).
 - Image pinning: `IMAGE_TAG` (default `latest`) selects images for `cloud-update-services` and `cloud-migrate-ci`; CI sets it to the 7-character short SHA of the release or main commit.
 - Local operators use the Docker-wrapped variants, which avoid a macOS gRPC/fork crash (comment at pixi.toml:414).
 

@@ -318,7 +318,10 @@ separate engine built from `mcp_db_url`, which connects as a dedicated
 - `GRANT SELECT` only, on the schemas and views that tools read; no access to
   `api_user`, `api_key`, or the `mcp_auth` schema (§5 Storage);
 - `default_transaction_read_only = on` and `statement_timeout` (e.g. 10 s) set
-  on the role itself, so a tool cannot exceed them even by mistake;
+  on the role itself as defaults; the role can override them (`SET`, or
+  `ALTER ROLE ... RESET` on itself), so table grants are what block writes. PR 1
+  also sets both on every MCP engine connection (e.g. connect `options`) and
+  enforces a per-call deadline in `runtime.py`;
 - provisioned in PR 0.5 with the same Pulumi pattern as the existing
   `READONLY_USERS` (`deployment/cloud/gcp/infrastructure/config.py`,
   `secret_manager.py`), with its password in Secret Manager.

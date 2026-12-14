@@ -18,7 +18,7 @@ Automates GHCR image builds and the GCP deploy. Staging deploys after every succ
 | Path:line | Role |
 |---|---|
 | .github/workflows/docker-build.yml:1-83 | Builds `pipeline` and `webservice` for linux/amd64 and pushes to `ghcr.io/<repo>/<name>`. Triggers: push to main (paths), release published, PR (build only). Tags: `latest` on default branch, short SHA, branch, `v{{version}}` |
-| .github/workflows/deploy-staging.yml:1-200 | Jobs: `preview` (PR, `cloud-plan-direct`), `image-tag`, `deploy-infrastructure` (`cloud-deploy-direct`), `run-migrations` (`cloud-migrate-ci`), `update-services` (`cloud-update-services`), `validate-deployment` (`scripts/validate-deployment.sh`). Triggered by `workflow_run` of Build and Push on main |
+| .github/workflows/deploy-staging.yml:1-200 | Jobs: `preview` (PR, `cloud-plan-direct`), `image-tag`, `deploy-infrastructure` (`cloud-deploy-infra-direct`: Pulumi `up` excluding the webservice), `run-migrations` (`cloud-migrate-ci`: migrations plus MCP role checks), `update-services` (`cloud-deploy-direct` to apply the webservice template, then `cloud-update-services`), `validate-deployment` (`scripts/validate-deployment.sh`). Triggered by `workflow_run` of Build and Push on main |
 | .github/workflows/deploy-production.yml:1-207 | Same chain for `DEPLOY_ENV=production`, environment `production`; `preview` runs on pushes to main touching `deployment/cloud/gcp/infrastructure/**` or `pixi.toml`; image-tag gated on `workflow_run.event == "release"` |
 | .github/workflows/trigger-etl.yml:1-92 | After "Deploy Staging": if pipeline/datamodels/alembic/prefect files changed in the deployed commit, runs `cloud-trigger-etl` (environment `etl-staging`) |
 | .github/workflows/trigger-etl-production.yml | Production counterpart (environment `etl-production`) |
@@ -31,15 +31,15 @@ flowchart LR
   PUSH[push to main] --> DB[docker-build.yml]
   DB -->|workflow_run success| DS[deploy-staging.yml]
   DS --> IT[image-tag = short SHA]
-  IT --> DI[deploy-infrastructure<br/>pulumi up]
+  IT --> DI[deploy-infrastructure<br/>pulumi up, minus webservice]
   DI --> RM[run-migrations<br/>migrate job]
-  RM --> US[update-services<br/>force revisions]
+  RM --> US[update-services<br/>pulumi up webservice, force revisions]
   US --> VD[validate-deployment.sh]
   DS -->|workflow_run completed| TETL[trigger-etl.yml<br/>if ETL files changed]
   REL[release published] --> DB2[docker-build.yml] -->|workflow_run, event=release| DP[deploy-production.yml]
   DP --> DPI[deploy-infrastructure] --> DPM[migrations] --> DPU[update services] --> DPV[validate]
 ```
-Each deploy job authenticates via `google-github-actions/auth@v3` with WIF and sets up pixi with `environments: deployment`, pixi v0.63.2. Migrations run only after Pulumi succeeds, and service updates run only after migrations.
+Each deploy job authenticates via `google-github-actions/auth@v3` with WIF and sets up pixi with `environments: deployment`, pixi v0.63.2. Migrations run only after Pulumi succeeds, and service updates run only after migrations. Since #602 the webservice template itself is applied in `update-services`, so a failed migration or role check leaves the webservice on its previous revision.
 
 ## Interfaces
 - **Image tag**: short SHA (`${SHA::7}`) of the docker-build run head. For `workflow_dispatch`, the most recent successful docker-build run on `main` is used (deploy-staging.yml image-tag step).

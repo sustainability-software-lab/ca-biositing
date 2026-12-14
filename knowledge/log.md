@@ -1,3 +1,9 @@
+## 2026-12-14
+* **Update**: Linked `facts/admin-email-secret-propagation.md` to `architecture/datamodels-auth.md` (ADMIN_EMAIL path and seed-admin fill-only semantics).
+* **Update**: Linked `facts/admin-email-secret-propagation.md` to `architecture/infra-ci-cd-pipelines.md` (ADMIN_EMAIL path and seed-admin fill-only semantics).
+* **Update**: Linked `facts/admin-email-secret-propagation.md` to `architecture/infra-pulumi-program.md` (ADMIN_EMAIL path and seed-admin fill-only semantics).
+* **Creation**: Documented concept `facts/admin-email-secret-propagation.md` (ADMIN_EMAIL secret: how it reaches the seed-admin job and why changing it does not update the database).
+
 ## 2026-12-11
 * **Update**: Updated concept `bugs/dashboards-report-bug-github-repo-mismatch.md`.
 * **Update**: Updated concept `bugs/doc-drift-dashboard-privacy-gate.md`.
