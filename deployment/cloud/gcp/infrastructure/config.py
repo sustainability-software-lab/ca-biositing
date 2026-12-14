@@ -61,7 +61,6 @@ SECRET_OAUTH2_CLIENT_SECRET = f"biocirv-{STACK_NAME}-oauth2-client-secret"
 SECRET_OAUTH2_COOKIE_SECRET = f"biocirv-{STACK_NAME}-oauth2-cookie-secret"
 SECRET_GOOGLE_MAPS_API_KEY = f"biocirv-{STACK_NAME}-google-maps-api-key"
 SECRET_PORTAL_JWT_KEY = f"biocirv-{STACK_NAME}-portal-jwt-secret-key"
-SECRET_MCP_CONSENT_KEY = f"biocirv-{STACK_NAME}-mcp-consent-signing-key"
 SECRET_MCP_GOOGLE_CLIENT_ID = f"biocirv-{STACK_NAME}-mcp-google-client-id"
 SECRET_MCP_GOOGLE_CLIENT_SECRET = f"biocirv-{STACK_NAME}-mcp-google-client-secret"
 

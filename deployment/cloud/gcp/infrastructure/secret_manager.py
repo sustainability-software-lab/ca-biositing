@@ -28,7 +28,6 @@ from config import (
     SECRET_OAUTH2_CLIENT_SECRET,
     SECRET_OAUTH2_COOKIE_SECRET,
     SECRET_PORTAL_JWT_KEY,
-    SECRET_MCP_CONSENT_KEY,
     SECRET_MCP_GOOGLE_CLIENT_ID,
     SECRET_MCP_GOOGLE_CLIENT_SECRET,
     STACK_NAME,
@@ -67,9 +66,6 @@ class SecretResources:
     portal_jwt_secret: random.RandomPassword = None
     portal_jwt_secret_sm: gcp.secretmanager.Secret = None
     portal_jwt_secret_version: gcp.secretmanager.SecretVersion = None
-    mcp_consent_key: random.RandomPassword = None
-    mcp_consent_key_sm: gcp.secretmanager.Secret = None
-    mcp_consent_key_version: gcp.secretmanager.SecretVersion = None
     mcp_google_client_id_secret: gcp.secretmanager.Secret = None
     mcp_google_client_secret_secret: gcp.secretmanager.Secret = None
     test_cleanup_users: dict = field(default_factory=dict)
@@ -446,26 +442,6 @@ def create_secrets(
         secret_data=portal_jwt_secret.result,
     )
 
-    # MCP consent signing key
-    mcp_consent_key = random.RandomPassword(
-        "mcp-consent-signing-key", length=64, special=False
-    )
-
-    mcp_consent_key_sm = gcp.secretmanager.Secret(
-        "mcp-consent-signing-key-secret",
-        secret_id=SECRET_MCP_CONSENT_KEY,
-        replication=gcp.secretmanager.SecretReplicationArgs(
-            auto=gcp.secretmanager.SecretReplicationAutoArgs(),
-        ),
-        opts=secret_opts,
-    )
-
-    mcp_consent_key_version = gcp.secretmanager.SecretVersion(
-        "mcp-consent-signing-key-version",
-        secret=mcp_consent_key_sm.id,
-        secret_data=mcp_consent_key.result,
-    )
-
     # MCP: Google OAuth client ID (version added manually post-deploy)
     mcp_google_client_id_secret = gcp.secretmanager.Secret(
         "mcp-google-client-id-secret",
@@ -513,9 +489,6 @@ def create_secrets(
         portal_jwt_secret=portal_jwt_secret,
         portal_jwt_secret_sm=portal_jwt_secret_sm,
         portal_jwt_secret_version=portal_jwt_secret_version,
-        mcp_consent_key=mcp_consent_key,
-        mcp_consent_key_sm=mcp_consent_key_sm,
-        mcp_consent_key_version=mcp_consent_key_version,
         mcp_google_client_id_secret=mcp_google_client_id_secret,
         mcp_google_client_secret_secret=mcp_google_client_secret_secret,
         test_cleanup_users=test_cleanup_users,

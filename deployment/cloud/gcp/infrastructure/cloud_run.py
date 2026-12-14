@@ -60,7 +60,6 @@ def create_cloud_run_resources(
     # (volume name, secret, env var exported from the mounted file)
     mcp_secret_mounts = [
         ("portal-jwt-secret", secrets.portal_jwt_secret_sm, "PORTAL_JWT_SECRET_KEY"),
-        ("mcp-consent-key", secrets.mcp_consent_key_sm, "MCP_CONSENT_SIGNING_KEY"),
         ("mcp-ro-password", secrets.readonly_secrets[MCP_RO_USER], None),
     ]
     if MCP_GOOGLE_OAUTH_CONFIGURED:
@@ -86,7 +85,6 @@ def create_cloud_run_resources(
         depends_on=[
             *(depends_on or []),
             secrets.portal_jwt_secret_version,
-            secrets.mcp_consent_key_version,
             secrets.readonly_secret_versions[MCP_RO_USER],
         ]
     )

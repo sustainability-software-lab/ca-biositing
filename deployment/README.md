@@ -265,7 +265,6 @@ Roll it out to staging first, then production.
 | Resource                                                | Created by              | Notes                               |
 | ------------------------------------------------------- | ----------------------- | ----------------------------------- |
 | `biocirv-<env>-portal-jwt-secret-key`                   | Pulumi (generated)      |                                     |
-| `biocirv-<env>-mcp-consent-signing-key`                 | Pulumi (generated)      |                                     |
 | `biocirv-<env>-mcp-google-client-{id,secret}`           | Pulumi (no version)     | Versions added by hand in step 4    |
 | `biocirv-<env>-ro-biocirv_mcp_ro`                       | Pulumi (Cloud SQL user) | Read-only MCP login                 |
 | `biocirv-staging-test-cleanup-biocirv_test_cleanup`     | Pulumi (staging only)   | Production gets a NOLOGIN role only |

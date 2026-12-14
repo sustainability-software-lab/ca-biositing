@@ -41,28 +41,23 @@ def _versioned_secret_ids(recorder: ResourceRecorder) -> set[str]:
 
 
 def test_mcp_secrets_created(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Generated MCP/portal keys get versions; MCP Google OAuth secrets stay empty."""
+    """The portal key gets a version; MCP Google OAuth secrets stay empty."""
     recorder, secrets = _create_secrets(monkeypatch, "staging")
 
-    generated = [
-        "biocirv-staging-portal-jwt-secret-key",
-        "biocirv-staging-mcp-consent-signing-key",
-    ]
+    generated = ["biocirv-staging-portal-jwt-secret-key"]
     manual = [
         "biocirv-staging-mcp-google-client-id",
         "biocirv-staging-mcp-google-client-secret",
     ]
     assert set(generated + manual) <= _secret_ids(recorder)
 
-    for name in ("portal-jwt-secret-key", "mcp-consent-signing-key"):
-        assert recorder.find("RandomPassword", name)["length"] == 64
+    assert recorder.find("RandomPassword", "portal-jwt-secret-key")["length"] == 64
 
     versioned = _versioned_secret_ids(recorder)
     assert set(generated) <= versioned
     assert not set(manual) & versioned
 
     assert str(secrets.portal_jwt_secret_sm.secret_id) == generated[0]
-    assert str(secrets.mcp_consent_key_sm.secret_id) == generated[1]
     assert str(secrets.mcp_google_client_id_secret.secret_id) == manual[0]
     assert str(secrets.mcp_google_client_secret_secret.secret_id) == manual[1]
 
@@ -105,6 +100,19 @@ def test_test_cleanup_user_only_in_staging(
         assert "biocirv_test_cleanup" not in user_names
         assert not any("test-cleanup" in sid for sid in _secret_ids(recorder))
         assert secrets.test_cleanup_secrets == {}
+
+
+@pytest.mark.parametrize("deploy_env", ["staging", "production"])
+def test_no_mcp_consent_signing_key(
+    monkeypatch: pytest.MonkeyPatch, deploy_env: str
+) -> None:
+    """WorkOS AuthKit (#636) shows consent, so no consent signing key is provisioned."""
+    recorder, _ = _create_secrets(monkeypatch, deploy_env)
+
+    assert not any("consent" in sid for sid in _secret_ids(recorder))
+    assert not any(
+        "consent" in p["resource_name"] for p in recorder.by_kind("RandomPassword")
+    )
 
 
 @pytest.mark.parametrize("deploy_env", ["staging", "production"])
@@ -214,7 +222,7 @@ def test_webservice_mcp_env(monkeypatch: pytest.MonkeyPatch) -> None:
 
     command = _webservice_command(recorder)
     assert "export PORTAL_JWT_SECRET_KEY=" in command
-    assert "export MCP_CONSENT_SIGNING_KEY=" in command
+    assert "MCP_CONSENT_SIGNING_KEY" not in command
     assert "export MCP_DB_URL=" in command
     assert "biocirv_mcp_ro:" in command
     assert "?host=/cloudsql/" in command
@@ -225,7 +233,6 @@ def test_webservice_mcp_env(monkeypatch: pytest.MonkeyPatch) -> None:
     mounted = {str(v.secret.secret) for v in _webservice(recorder).volumes if getattr(v, "secret", None)}
     assert {
         "projects/biocirv-470318/secrets/biocirv-staging-portal-jwt-secret-key",
-        "projects/biocirv-470318/secrets/biocirv-staging-mcp-consent-signing-key",
         "projects/biocirv-470318/secrets/biocirv-staging-ro-biocirv_mcp_ro",
     } <= mounted
 
@@ -239,7 +246,6 @@ def test_webservice_depends_on_mcp_secret_versions(
     depends_on = recorder.find("CloudRunService", "webservice")["opts"].depends_on
     for name in (
         "portal-jwt-secret-version",
-        "mcp-consent-signing-key-version",
         "ro-password-version-biocirv_mcp_ro",
     ):
         version = recorder.find("SecretVersion", name)["instance"]

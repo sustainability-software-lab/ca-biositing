@@ -122,9 +122,6 @@ def pulumi_program():
         "portal_jwt_secret_name", secret_resources.portal_jwt_secret_sm.name
     )
     pulumi.export(
-        "mcp_consent_key_secret_name", secret_resources.mcp_consent_key_sm.name
-    )
-    pulumi.export(
         "mcp_google_client_id_secret_name",
         secret_resources.mcp_google_client_id_secret.name,
     )
