@@ -1,7 +1,7 @@
 """Create MCP read-only and test-cleanup roles (#602)
 
-Revision ID: 0039
-Revises: 0038
+Revision ID: 0041
+Revises: 0040
 Create Date: 2026-12-02
 
 biocirv_mcp_ro reads data_portal and biocirv_public (all tables, plus default
@@ -25,8 +25,8 @@ from typing import Sequence, Union
 from alembic import op
 
 # revision identifiers, used by Alembic.
-revision: str = "0039"
-down_revision: Union[str, Sequence[str], None] = "0038"
+revision: str = "0041"
+down_revision: Union[str, Sequence[str], None] = "0040"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
