@@ -303,20 +303,26 @@ in use.
 > Also add `ADMIN_EMAIL` as a **Dependabot secret** (Settings → Secrets and
 > variables → Dependabot): Dependabot-triggered runs don't receive Actions
 > secrets, so their preview jobs fail without it. Leave
-> `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 4, and only ever set it as an
-> **environment-scoped** variable (Settings → Environments → staging/production
-> → Variables), never at repository level: production would pick up a
-> repository-level value, and its next revision fails to start if the production
-> Google secrets have no versions yet. Local `cloud-plan` and `cloud-deploy`
+> `MCP_GOOGLE_OAUTH_CONFIGURED_STAGING` / `_PRODUCTION` unset until step 4.
+>
+> **Secret-mount flags are per-stack repository variables.**
+> `MCP_GOOGLE_OAUTH_CONFIGURED` and `WORKOS_CONFIGURED` are read from
+> `<FLAG>_STAGING` / `<FLAG>_PRODUCTION` (Settings → Secrets and variables →
+> Actions → Variables), never from environment-scoped variables. The Pulumi
+> preview jobs run outside the GitHub environments, so they can't read
+> environment variables. Reading the same per-stack repository variable in
+> preview and deploy keeps the preview diff identical to what the deploy
+> applies, and a separate name per stack keeps a staging value from reaching
+> production. The values aren't secret. Local `cloud-plan` and `cloud-deploy`
 > runs (and their `-direct` variants) also need `ADMIN_EMAIL` exported in your
 > shell.
 
 For each environment (staging, then production):
 
 1. **Secret and variables.** Set the `ADMIN_EMAIL` secret; leave the
-   environment-scoped `MCP_GOOGLE_OAUTH_CONFIGURED` variable unset (the MCP
-   Google secrets have no versions yet, and a revision that mounts an empty
-   secret fails to start).
+   `MCP_GOOGLE_OAUTH_CONFIGURED_<ENV>` repository variable unset (the MCP Google
+   secrets have no versions yet, and a revision that mounts an empty secret
+   fails to start).
 2. **Deploy.** Merge (staging) or publish a release (production). CI deploys in
    two phases. Phase 1 (`cloud-deploy-infra-direct`) runs `pulumi up` for
    everything except the webservice, which creates the secrets and Cloud SQL
@@ -410,9 +416,10 @@ For each environment (staging, then production):
    ```
 
    Each `read -rs` waits for you to paste the value without echoing it or saving
-   it in shell history. Set `MCP_GOOGLE_OAUTH_CONFIGURED=true` as an
-   environment-scoped variable on this environment only, redeploy, and confirm
-   the new revision is healthy (`GET /health` returns 200).
+   it in shell history. Set the repository variable
+   `MCP_GOOGLE_OAUTH_CONFIGURED_STAGING` (or `_PRODUCTION`) to `true` for this
+   stack only, redeploy, and confirm the new revision is healthy (`GET /health`
+   returns 200).
 
 5. **MCP domain mapping.** Do this once per environment before MCP is enabled;
    it can be done any time after merge and is not required while
@@ -437,6 +444,95 @@ For each environment (staging, then production):
    `ADMIN_EMAIL` (normalized: trimmed and lowercased). If the admin row predates
    this PR, the same job fills in `ADMIN_EMAIL` only when the admin has no
    email; an existing email is kept and no other field is changed.
+
+### MCP WorkOS AuthKit (PR 0.6)
+
+WorkOS AuthKit is the OAuth authorization server for `/mcp`. It was chosen in
+[the AuthKit proposal](../docs/superpowers/specs/2026-12-10-mcp-auth-workos-proposal.md),
+option B: Standalone Connect, with our Google login and `ApiUser` as the only
+user list. PR 0.6 (#642) only provisions the infrastructure. No application code
+reads these settings yet, and `MCP_ENABLED` stays `false`.
+
+| Resource / setting               | Created by                 | Notes                                                                                          |
+| -------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------- |
+| `biocirv-<env>-workos-api-key`   | Pulumi (no version)        | Exported as `WORKOS_API_KEY`; mounted only when `WORKOS_CONFIGURED=true`                       |
+| `biocirv-<env>-workos-client-id` | Pulumi (no version)        | Exported as `WORKOS_CLIENT_ID`; mounted only when `WORKOS_CONFIGURED=true`                     |
+| `AUTHKIT_DOMAINS` in `config.py` | Code (one entry per stack) | `None` until the stack's WorkOS environment exists; sets `AUTHKIT_DOMAIN` and `MCP_ISSUER_URL` |
+
+> **The WorkOS API key is as sensitive as `jwt_secret_key`.** With it, anyone
+> can complete a pending login as any `ApiUser` and get MCP tokens for them
+> (proposal §3). Only the webservice mounts it. Never mount it on a job, and
+> never paste it into a terminal that records history. Until #619 lands, every
+> service account in the project can read every secret, so fix #619 before
+> setting `MCP_ENABLED=true`.
+
+Like `MCP_GOOGLE_OAUTH_CONFIGURED`, `WORKOS_CONFIGURED` is read from the
+per-stack repository variable `WORKOS_CONFIGURED_STAGING` /
+`WORKOS_CONFIGURED_PRODUCTION`, never from an environment-scoped variable, so
+the preview sees the same value as the deploy. A revision that mounts a secret
+with no versions fails to start, so set it only after the secrets have versions.
+
+For each environment (staging, then production), after the PR 0.5 steps above:
+
+1. **Create the WorkOS environment.** Use a separate WorkOS environment per
+   stack, in the organization's WorkOS account, not a personal one. Do not use
+   `npx workos integrate`: it writes credentials to `.env.local` and generates
+   framework code we don't use. In the WorkOS dashboard:
+   - **Connect → Configuration:** enable **Client ID Metadata Document (CIMD)**
+     and **Dynamic Client Registration (DCR)**. Set the **Login URI** to
+     `https://<mcp host>/mcp/login`. There is one Login URI per WorkOS
+     environment, which is why staging and production need separate
+     environments.
+   - **Resource Indicators:** add `https://<mcp host>/mcp` and **Set as
+     default**, so clients that omit `resource` still get
+     `aud = https://<mcp host>/mcp`. Do not add wildcard indicators.
+   - **Applications → default application → Sessions:** leave the access-token
+     duration at 5 minutes, or shorter. It bounds how long a token stays valid
+     after its grant is revoked for a user who is still active (proposal §3).
+   - **Domains:** note the AuthKit domain (`https://<slug>.authkit.app`).
+2. **Allow the login callback on the MCP Google client.** On the MCP Google
+   OAuth client from PR 0.5 step 4, add the authorized redirect URI
+   `https://<mcp host>/mcp/login/google/callback`.
+3. **Store the credentials.** Create an API key in the WorkOS dashboard (**API
+   Keys**) and copy the environment's client ID (**Applications**, the default
+   application). Then:
+
+   ```bash
+   read -rs V && printf '%s' "$V" | gcloud secrets versions add biocirv-<env>-workos-api-key --data-file=-; unset V
+   read -rs V && printf '%s' "$V" | gcloud secrets versions add biocirv-<env>-workos-client-id --data-file=-; unset V
+   ```
+
+   Set the repository variable `WORKOS_CONFIGURED_STAGING` (or `_PRODUCTION`) to
+   `true` for this stack only.
+
+4. **Record the AuthKit domain.** Open a PR that sets this stack's entry in
+   `AUTHKIT_DOMAINS` (`deployment/cloud/gcp/infrastructure/config.py`) to the
+   AuthKit domain. It must be a bare `https` origin with no trailing slash,
+   because it is compared exactly as the OAuth issuer; `config.py` refuses
+   anything else. Once that PR deploys, the webservice gets
+   `AUTHKIT_DOMAIN=<domain>` and `MCP_ISSUER_URL=<domain>`.
+5. **Verify.**
+
+   ```bash
+   gcloud run services describe biocirv-<env>-webservice --region=us-west1 \
+     --format='yaml(spec.template.spec.containers[0].env)' | grep -A1 -E 'AUTHKIT_DOMAIN|MCP_ISSUER_URL'
+   curl -s https://<slug>.authkit.app/.well-known/oauth-authorization-server | jq .issuer
+   ```
+
+   The issuer from AuthKit's metadata must equal `MCP_ISSUER_URL` exactly.
+   Confirm that the new revision is healthy (`GET /health` returns 200).
+
+**Rotating the WorkOS API key.**
+
+1. Create a new key in the WorkOS dashboard.
+2. Add it as a new secret version (step 3).
+3. Redeploy, or force a new revision with
+   `DEPLOY_ENV=<env> IMAGE_TAG=<current tag> pixi run -e deployment cloud-update-services`.
+   Instances read the mounted value only at startup.
+4. Once the new revision serves all traffic, revoke the old key in WorkOS.
+5. If the key may have leaked, revoke it first and accept the MCP login outage
+   until the new revision is up. ApiKey and API JWT access to `/mcp` don't use
+   WorkOS and keep working.
 
 ---
 

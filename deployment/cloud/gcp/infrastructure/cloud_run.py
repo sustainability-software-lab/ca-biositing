@@ -31,6 +31,8 @@ from config import (
     MCP_RO_USER,
     MCP_HOST,
     MCP_GOOGLE_OAUTH_CONFIGURED,
+    WORKOS_CONFIGURED,
+    AUTHKIT_DOMAIN,
     ADMIN_EMAIL,
 )
 from cloud_sql import CloudSQLResources
@@ -66,6 +68,11 @@ def create_cloud_run_resources(
         mcp_secret_mounts += [
             ("mcp-google-client-id", secrets.mcp_google_client_id_secret, "MCP_GOOGLE_CLIENT_ID"),
             ("mcp-google-client-secret", secrets.mcp_google_client_secret_secret, "MCP_GOOGLE_CLIENT_SECRET"),
+        ]
+    if WORKOS_CONFIGURED:
+        mcp_secret_mounts += [
+            ("workos-api-key", secrets.workos_api_key_secret, "WORKOS_API_KEY"),
+            ("workos-client-id", secrets.workos_client_id_secret, "WORKOS_CLIENT_ID"),
         ]
     mcp_exports = "".join(
         f"&& export {env}=$(cat /secrets/{vol}/value) "
@@ -170,8 +177,13 @@ def create_cloud_run_resources(
                                 ("MCP_ENABLED", "false"),
                                 ("SERVER_BIND_HOST", "0.0.0.0"),
                                 ("MCP_RESOURCE_URL", f"https://{MCP_HOST}/mcp"),
-                                ("MCP_ISSUER_URL", f"https://{MCP_HOST}"),
+                                ("MCP_ISSUER_URL", AUTHKIT_DOMAIN or f"https://{MCP_HOST}"),
                                 ("MCP_ALLOWED_HOSTS", json.dumps([MCP_HOST])),
+                                *(
+                                    [("AUTHKIT_DOMAIN", AUTHKIT_DOMAIN)]
+                                    if AUTHKIT_DOMAIN
+                                    else []
+                                ),
                             ]
                         ),
                         *(

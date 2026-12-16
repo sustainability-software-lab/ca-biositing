@@ -30,6 +30,8 @@ from config import (
     SECRET_PORTAL_JWT_KEY,
     SECRET_MCP_GOOGLE_CLIENT_ID,
     SECRET_MCP_GOOGLE_CLIENT_SECRET,
+    SECRET_WORKOS_API_KEY,
+    SECRET_WORKOS_CLIENT_ID,
     STACK_NAME,
     TEST_CLEANUP_USERS,
 )
@@ -68,6 +70,8 @@ class SecretResources:
     portal_jwt_secret_version: gcp.secretmanager.SecretVersion = None
     mcp_google_client_id_secret: gcp.secretmanager.Secret = None
     mcp_google_client_secret_secret: gcp.secretmanager.Secret = None
+    workos_api_key_secret: gcp.secretmanager.Secret = None
+    workos_client_id_secret: gcp.secretmanager.Secret = None
     test_cleanup_users: dict = field(default_factory=dict)
     test_cleanup_passwords: dict = field(default_factory=dict)
     test_cleanup_secrets: dict[str, gcp.secretmanager.Secret] = field(
@@ -462,6 +466,26 @@ def create_secrets(
         opts=secret_opts,
     )
 
+    # WorkOS AuthKit API key and client ID (versions added manually post-deploy).
+    # The API key can mint MCP tokens for any ApiUser; only the webservice mounts it.
+    workos_api_key_secret = gcp.secretmanager.Secret(
+        "workos-api-key-secret",
+        secret_id=SECRET_WORKOS_API_KEY,
+        replication=gcp.secretmanager.SecretReplicationArgs(
+            auto=gcp.secretmanager.SecretReplicationAutoArgs(),
+        ),
+        opts=secret_opts,
+    )
+
+    workos_client_id_secret = gcp.secretmanager.Secret(
+        "workos-client-id-secret",
+        secret_id=SECRET_WORKOS_CLIENT_ID,
+        replication=gcp.secretmanager.SecretReplicationArgs(
+            auto=gcp.secretmanager.SecretReplicationAutoArgs(),
+        ),
+        opts=secret_opts,
+    )
+
     resources = SecretResources(
         db_password=db_password,
         db_user=db_user,
@@ -491,6 +515,8 @@ def create_secrets(
         portal_jwt_secret_version=portal_jwt_secret_version,
         mcp_google_client_id_secret=mcp_google_client_id_secret,
         mcp_google_client_secret_secret=mcp_google_client_secret_secret,
+        workos_api_key_secret=workos_api_key_secret,
+        workos_client_id_secret=workos_client_id_secret,
         test_cleanup_users=test_cleanup_users,
         test_cleanup_passwords=test_cleanup_passwords,
         test_cleanup_secrets=test_cleanup_secrets,
