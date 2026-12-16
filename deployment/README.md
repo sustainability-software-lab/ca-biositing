@@ -303,20 +303,26 @@ in use.
 > Also add `ADMIN_EMAIL` as a **Dependabot secret** (Settings → Secrets and
 > variables → Dependabot): Dependabot-triggered runs don't receive Actions
 > secrets, so their preview jobs fail without it. Leave
-> `MCP_GOOGLE_OAUTH_CONFIGURED` unset until step 4, and only ever set it as an
-> **environment-scoped** variable (Settings → Environments → staging/production
-> → Variables), never at repository level: production would pick up a
-> repository-level value, and its next revision fails to start if the production
-> Google secrets have no versions yet. Local `cloud-plan` and `cloud-deploy`
+> `MCP_GOOGLE_OAUTH_CONFIGURED_STAGING` / `_PRODUCTION` unset until step 4.
+>
+> **Secret-mount flags are per-stack repository variables.**
+> `MCP_GOOGLE_OAUTH_CONFIGURED` and `WORKOS_CONFIGURED` are read from
+> `<FLAG>_STAGING` / `<FLAG>_PRODUCTION` (Settings → Secrets and variables →
+> Actions → Variables), never from environment-scoped variables. The Pulumi
+> preview jobs run outside the GitHub environments, so they can't read
+> environment variables. Reading the same per-stack repository variable in
+> preview and deploy keeps the preview diff identical to what the deploy
+> applies, and a separate name per stack keeps a staging value from reaching
+> production. The values aren't secret. Local `cloud-plan` and `cloud-deploy`
 > runs (and their `-direct` variants) also need `ADMIN_EMAIL` exported in your
 > shell.
 
 For each environment (staging, then production):
 
 1. **Secret and variables.** Set the `ADMIN_EMAIL` secret; leave the
-   environment-scoped `MCP_GOOGLE_OAUTH_CONFIGURED` variable unset (the MCP
-   Google secrets have no versions yet, and a revision that mounts an empty
-   secret fails to start).
+   `MCP_GOOGLE_OAUTH_CONFIGURED_<ENV>` repository variable unset (the MCP Google
+   secrets have no versions yet, and a revision that mounts an empty secret
+   fails to start).
 2. **Deploy.** Merge (staging) or publish a release (production). CI deploys in
    two phases. Phase 1 (`cloud-deploy-infra-direct`) runs `pulumi up` for
    everything except the webservice, which creates the secrets and Cloud SQL
@@ -410,9 +416,10 @@ For each environment (staging, then production):
    ```
 
    Each `read -rs` waits for you to paste the value without echoing it or saving
-   it in shell history. Set `MCP_GOOGLE_OAUTH_CONFIGURED=true` as an
-   environment-scoped variable on this environment only, redeploy, and confirm
-   the new revision is healthy (`GET /health` returns 200).
+   it in shell history. Set the repository variable
+   `MCP_GOOGLE_OAUTH_CONFIGURED_STAGING` (or `_PRODUCTION`) to `true` for this
+   stack only, redeploy, and confirm the new revision is healthy (`GET /health`
+   returns 200).
 
 5. **MCP domain mapping.** Do this once per environment before MCP is enabled;
    it can be done any time after merge and is not required while
@@ -459,9 +466,11 @@ reads these settings yet, and `MCP_ENABLED` stays `false`.
 > service account in the project can read every secret, so fix #619 before
 > setting `MCP_ENABLED=true`.
 
-Like `MCP_GOOGLE_OAUTH_CONFIGURED`, only ever set `WORKOS_CONFIGURED` as an
-**environment-scoped** variable, never at repository level. A revision that
-mounts a secret with no versions fails to start.
+Like `MCP_GOOGLE_OAUTH_CONFIGURED`, `WORKOS_CONFIGURED` is read from the
+per-stack repository variable `WORKOS_CONFIGURED_STAGING` /
+`WORKOS_CONFIGURED_PRODUCTION`, never from an environment-scoped variable, so
+the preview sees the same value as the deploy. A revision that mounts a secret
+with no versions fails to start, so set it only after the secrets have versions.
 
 For each environment (staging, then production), after the PR 0.5 steps above:
 
@@ -493,8 +502,8 @@ For each environment (staging, then production), after the PR 0.5 steps above:
    read -rs V && printf '%s' "$V" | gcloud secrets versions add biocirv-<env>-workos-client-id --data-file=-; unset V
    ```
 
-   Set `WORKOS_CONFIGURED=true` as an environment-scoped variable on this
-   environment only.
+   Set the repository variable `WORKOS_CONFIGURED_STAGING` (or `_PRODUCTION`) to
+   `true` for this stack only.
 
 4. **Record the AuthKit domain.** Open a PR that sets this stack's entry in
    `AUTHKIT_DOMAINS` (`deployment/cloud/gcp/infrastructure/config.py`) to the
