@@ -16,6 +16,18 @@ class Token(BaseModel):
     token_type: str
 
 
+def normalize_email(v: Optional[str]) -> Optional[str]:
+    """Trim and lowercase; empty becomes None; reject malformed addresses."""
+    if v is None:
+        return None
+    v = v.strip().lower()
+    if not v:
+        return None
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v):
+        raise ValueError("Invalid email address")
+    return v
+
+
 class UserCreate(BaseModel):
     """Payload for creating a new API user."""
 
@@ -28,11 +40,7 @@ class UserCreate(BaseModel):
     @field_validator("email", mode="before")
     @classmethod
     def validate_email(cls, v: Optional[str]) -> Optional[str]:
-        if v is None:
-            return v
-        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v):
-            raise ValueError("Invalid email address")
-        return v
+        return normalize_email(v)
 
 
 class UserResponse(BaseModel):

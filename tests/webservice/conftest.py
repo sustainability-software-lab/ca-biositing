@@ -12,7 +12,7 @@ from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, create_engine
 
 from ca_biositing.datamodels.database import get_session
-from ca_biositing.datamodels.models import ApiUser
+from ca_biositing.datamodels.models import ApiUser, ApiUserAudit
 from ca_biositing.webservice.main import app
 from ca_biositing.webservice.services.auth_service import get_password_hash
 
@@ -34,6 +34,7 @@ def auth_engine_fixture():
     # Create only the api_user table (avoids PostGIS-specific tables)
     with engine.begin() as conn:
         ApiUser.__table__.create(conn, checkfirst=True)
+        ApiUserAudit.__table__.create(conn, checkfirst=True)
     yield engine
     engine.dispose()
 

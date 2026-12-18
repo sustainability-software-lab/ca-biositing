@@ -102,6 +102,16 @@ def test_register_as_admin(auth_client, admin_token):
     assert "hashed_password" not in body
 
 
+def test_register_normalizes_email(auth_client, admin_token):
+    resp = auth_client.post(
+        "/v1/auth/register",
+        json={"username": "newbie", "password": "longpassword", "email": "  New.User@Example.ORG "},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["email"] == "new.user@example.org"
+
+
 def test_register_as_non_admin(auth_client, user_token):
     resp = auth_client.post(
         "/v1/auth/register",
