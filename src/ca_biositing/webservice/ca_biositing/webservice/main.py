@@ -24,6 +24,7 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from ca_biositing.datamodels.database import get_engine
 
 from ca_biositing.webservice.config import DEFAULT_JWT_SECRET, check_boot_config, config
+from ca_biositing.webservice.mcp.auth.routes import router as mcp_login_router
 from ca_biositing.webservice.services.dashboard_loader import (
     load_dashboard_asset,
     sanitize_dashboard_subpath,
@@ -198,6 +199,7 @@ def health_check() -> JSONResponse:
 
 # Mount v1 router
 app.include_router(v1_router.router)
+app.include_router(mcp_login_router)
 
 _IMMUTABLE_HASHED_ASSET_RE = re.compile(r"\.[0-9a-f]{8}\.(?:js|css|json)$")
 
