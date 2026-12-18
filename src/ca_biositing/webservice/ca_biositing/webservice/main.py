@@ -21,7 +21,7 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 from ca_biositing.datamodels.database import get_engine
 
-from ca_biositing.webservice.config import config
+from ca_biositing.webservice.config import DEFAULT_JWT_SECRET, check_boot_config, config
 from ca_biositing.webservice.services.dashboard_loader import (
     load_dashboard_asset,
     sanitize_dashboard_subpath,
@@ -32,11 +32,13 @@ from ca_biositing.webservice.v1 import router as v1_router
 logger = logging.getLogger(__name__)
 
 # Warn if the JWT secret key is the insecure default
-if config.jwt_secret_key == "changeme-only-for-local-dev-do-not-use-in-prod!!":
+if config.jwt_secret_key == DEFAULT_JWT_SECRET:
     logger.warning(
         "API_JWT_SECRET_KEY is set to the insecure default. "
         "Set a strong random secret in production via GCP Secret Manager."
     )
+
+check_boot_config(config)
 
 # Create FastAPI application with metadata
 app = FastAPI(

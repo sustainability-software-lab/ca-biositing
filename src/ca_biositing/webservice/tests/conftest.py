@@ -3,6 +3,8 @@ import os
 import httpx
 import pytest
 
+os.environ.setdefault("DEPLOYMENT_ENV", "local")
+
 
 @pytest.fixture(scope="module")
 def base_url() -> str:
