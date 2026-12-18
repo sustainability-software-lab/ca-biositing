@@ -3,35 +3,9 @@
   "info": {
     "title": "CA Biositing API",
     "description": "REST API for CA Biositing bioeconomy data",
-    "version": "0.1.dev91"
+    "version": "2026.4.7.dev142"
   },
   "paths": {
-    "/": {
-      "get": {
-        "tags": [
-          "root"
-        ],
-        "summary": "Read Root",
-        "description": "Root endpoint providing API information.\n\nReturns:\n    Dictionary with API message and version",
-        "operationId": "read_root__get",
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
-                  "type": "object",
-                  "title": "Response Read Root  Get"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/hello": {
       "get": {
         "tags": [
@@ -52,6 +26,26 @@
                   "type": "object",
                   "title": "Response Read Hello Hello Get"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health": {
+      "get": {
+        "tags": [
+          "health"
+        ],
+        "summary": "Health Check",
+        "description": "Health check verifying database connectivity.\n\nUsed by Cloud Run readiness probe to gate traffic routing.",
+        "operationId": "health_check_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           }
@@ -224,6 +218,245 @@
         }
       }
     },
+    "/v1/auth/api-keys": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Create Api Key",
+        "description": "Create a new per-client API key. Requires admin JWT authentication.\n\nThe raw key is returned exactly once in this response and is never stored.\nStore it securely (e.g. GCP Secret Manager) immediately.",
+        "operationId": "create_api_key_v1_auth_api_keys_post",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyCreateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "List Api Keys",
+        "description": "List API keys. Requires admin JWT authentication.\n\nReturns prefix and metadata only \u2014 never the hash or raw key.\nSupports optional filtering by api_user_id and pagination via limit/offset.",
+        "operationId": "list_api_keys_v1_auth_api_keys_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "api_user_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by owner user ID",
+              "title": "Api User Id"
+            },
+            "description": "Filter by owner user ID"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "description": "Maximum keys to return",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "Maximum keys to return"
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Number of keys to skip",
+              "default": 0,
+              "title": "Offset"
+            },
+            "description": "Number of keys to skip"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ApiKeyResponse"
+                  },
+                  "title": "Response List Api Keys V1 Auth Api Keys Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/api-keys/{key_id}": {
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Revoke Api Key",
+        "description": "Soft-deactivate an API key (sets is_active=False). Requires admin JWT.\n\nThe key row is retained for audit purposes but rejected on all subsequent\nauthentication attempts. Deactivation is permanent via this API \u2014 to restore\naccess, issue a new key.",
+        "operationId": "revoke_api_key_v1_auth_api_keys__key_id__delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Key Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Revoke Api Key V1 Auth Api Keys  Key Id  Delete"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Update Api Key",
+        "description": "Update a key's name or rate limit. Requires admin JWT authentication.\n\nOnly ``name`` and ``rate_limit_per_minute`` are accepted; any other field\n(e.g. ``is_active``) returns 422. To deactivate a key, use DELETE.",
+        "operationId": "update_api_key_v1_auth_api_keys__key_id__patch",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "key_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Key Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiKeyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/feedstocks/usda/census/crops": {
       "get": {
         "tags": [
@@ -233,6 +466,29 @@
         "summary": "List Census Crops",
         "description": "List all distinct USDA crop names available for census queries.\n\nExample:\n    GET /v1/feedstocks/usda/census/crops\n\nReturns:\n    DiscoveryResponse with list of crop name strings",
         "operationId": "list_census_crops_v1_feedstocks_usda_census_crops_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -243,13 +499,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/v1/feedstocks/usda/census/resources": {
@@ -261,6 +522,29 @@
         "summary": "List Census Resources",
         "description": "List all distinct resource names available for census queries.\n\nExample:\n    GET /v1/feedstocks/usda/census/resources\n\nReturns:\n    DiscoveryResponse with list of resource name strings",
         "operationId": "list_census_resources_v1_feedstocks_usda_census_resources_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -271,13 +555,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/v1/feedstocks/usda/census/geoids": {
@@ -289,6 +578,29 @@
         "summary": "List Census Geoids",
         "description": "List all distinct geoids available for census queries.\n\nExample:\n    GET /v1/feedstocks/usda/census/geoids\n\nReturns:\n    DiscoveryResponse with list of geoid strings",
         "operationId": "list_census_geoids_v1_feedstocks_usda_census_geoids_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -299,13 +611,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/v1/feedstocks/usda/census/parameters": {
@@ -317,6 +634,29 @@
         "summary": "List Census Parameters",
         "description": "List all distinct parameter names available for census queries.\n\nExample:\n    GET /v1/feedstocks/usda/census/parameters\n\nReturns:\n    DiscoveryResponse with list of parameter name strings",
         "operationId": "list_census_parameters_v1_feedstocks_usda_census_parameters_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -327,13 +667,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/v1/feedstocks/usda/census/crops/{crop}/geoid/{geoid}/parameters/{parameter}": {
@@ -383,6 +728,22 @@
               "title": "Parameter"
             },
             "description": "Parameter name (e.g., area harvested, production). Use GET /v1/feedstocks/usda/census/parameters to discover available values."
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -456,6 +817,22 @@
               "title": "Parameter"
             },
             "description": "Parameter name (e.g., area harvested, production). Use GET /v1/feedstocks/usda/census/parameters to discover available values."
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -518,6 +895,22 @@
               "title": "Geoid"
             },
             "description": "Geographic identifier (e.g., 06047, 06077, 06099). Use GET /v1/feedstocks/usda/census/geoids to discover available values."
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -580,6 +973,22 @@
               "title": "Geoid"
             },
             "description": "Geographic identifier (e.g., 06047, 06077, 06099). Use GET /v1/feedstocks/usda/census/geoids to discover available values."
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -615,6 +1024,29 @@
         "summary": "List Survey Crops",
         "description": "List all distinct USDA crop names available for survey queries.\n\nExample:\n    GET /v1/feedstocks/usda/survey/crops\n\nReturns:\n    DiscoveryResponse with list of crop name strings",
         "operationId": "list_survey_crops_v1_feedstocks_usda_survey_crops_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -625,13 +1057,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/v1/feedstocks/usda/survey/resources": {
@@ -643,6 +1080,29 @@
         "summary": "List Survey Resources",
         "description": "List all distinct resource names available for survey queries.\n\nExample:\n    GET /v1/feedstocks/usda/survey/resources\n\nReturns:\n    DiscoveryResponse with list of resource name strings",
         "operationId": "list_survey_resources_v1_feedstocks_usda_survey_resources_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -653,13 +1113,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/v1/feedstocks/usda/survey/geoids": {
@@ -671,6 +1136,29 @@
         "summary": "List Survey Geoids",
         "description": "List all distinct geoids available for survey queries.\n\nExample:\n    GET /v1/feedstocks/usda/survey/geoids\n\nReturns:\n    DiscoveryResponse with list of geoid strings",
         "operationId": "list_survey_geoids_v1_feedstocks_usda_survey_geoids_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -681,13 +1169,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/v1/feedstocks/usda/survey/parameters": {
@@ -699,6 +1192,29 @@
         "summary": "List Survey Parameters",
         "description": "List all distinct parameter names available for survey queries.\n\nExample:\n    GET /v1/feedstocks/usda/survey/parameters\n\nReturns:\n    DiscoveryResponse with list of parameter name strings",
         "operationId": "list_survey_parameters_v1_feedstocks_usda_survey_parameters_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -709,13 +1225,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/v1/feedstocks/usda/survey/crops/{crop}/geoid/{geoid}/parameters/{parameter}": {
@@ -765,6 +1286,22 @@
               "title": "Parameter"
             },
             "description": "Parameter name (e.g., area harvested, production). Use GET /v1/feedstocks/usda/survey/parameters to discover available values."
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -838,6 +1375,22 @@
               "title": "Parameter"
             },
             "description": "Parameter name (e.g., area harvested, production). Use GET /v1/feedstocks/usda/survey/parameters to discover available values."
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -900,6 +1453,22 @@
               "title": "Geoid"
             },
             "description": "Geographic identifier (e.g., 06047, 06077, 06099). Use GET /v1/feedstocks/usda/survey/geoids to discover available values."
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -962,6 +1531,22 @@
               "title": "Geoid"
             },
             "description": "Geographic identifier (e.g., 06047, 06077, 06099). Use GET /v1/feedstocks/usda/survey/geoids to discover available values."
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -996,6 +1581,29 @@
         "summary": "List Analysis Resources",
         "description": "List all distinct resource names available for analysis queries.\n\nExample:\n    GET /v1/feedstocks/analysis/resources\n\nReturns:\n    DiscoveryResponse with list of resource name strings",
         "operationId": "list_analysis_resources_v1_feedstocks_analysis_resources_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1006,13 +1614,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/v1/feedstocks/analysis/geoids": {
@@ -1023,6 +1636,29 @@
         "summary": "List Analysis Geoids",
         "description": "List all distinct geoids available for analysis queries.\n\nReturns an empty list until the known analysis_data_view geoid bug is resolved.\nUse GET /v1/feedstocks/analysis/resources to discover available resources.\n\nExample:\n    GET /v1/feedstocks/analysis/geoids\n\nReturns:\n    DiscoveryResponse with list of geoid strings",
         "operationId": "list_analysis_geoids_v1_feedstocks_analysis_geoids_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1033,13 +1669,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/v1/feedstocks/analysis/parameters": {
@@ -1050,6 +1691,29 @@
         "summary": "List Analysis Parameters",
         "description": "List all distinct parameter names available for analysis queries.\n\nExample:\n    GET /v1/feedstocks/analysis/parameters\n\nReturns:\n    DiscoveryResponse with list of parameter name strings",
         "operationId": "list_analysis_parameters_v1_feedstocks_analysis_parameters_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -1060,13 +1724,18 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ]
+        }
       }
     },
     "/v1/feedstocks/analysis/resources/{resource}/geoid/{geoid}/parameters/{parameter}": {
@@ -1115,6 +1784,22 @@
               "title": "Parameter"
             },
             "description": "Parameter name (e.g., ash, moisture, nitrogen). Use GET /v1/feedstocks/analysis/parameters to discover available values."
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -1176,6 +1861,22 @@
               "title": "Geoid"
             },
             "description": "Geographic identifier (county FIPS code). Use GET /v1/feedstocks/analysis/geoids to discover available values."
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -1202,13 +1903,123 @@
         }
       }
     },
+    "/v1/feedstocks/availability/resources": {
+      "get": {
+        "tags": [
+          "Availability"
+        ],
+        "summary": "List Availability Resources",
+        "description": "List all distinct resource names that have availability data.\n\nExample:\n    GET /v1/feedstocks/availability/resources\n\nReturns:\n    DiscoveryResponse with list of resource name strings",
+        "operationId": "list_availability_resources_v1_feedstocks_availability_resources_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/feedstocks/availability/geoids": {
+      "get": {
+        "tags": [
+          "Availability"
+        ],
+        "summary": "List Availability Geoids",
+        "description": "List all distinct geoids that have availability data.\n\nExample:\n    GET /v1/feedstocks/availability/geoids\n\nReturns:\n    DiscoveryResponse with list of geoid strings",
+        "operationId": "list_availability_geoids_v1_feedstocks_availability_geoids_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/feedstocks/availability/resources/{resource}/geoid/{geoid}": {
       "get": {
         "tags": [
           "Availability"
         ],
         "summary": "Get Availability By Resource",
-        "description": "Get seasonal availability window for a specific resource and geographic area.\n\nReturns the months during which the resource is available for harvest/collection.\n\nExample:\n    GET /v1/feedstocks/availability/resources/almond_hulls/geoid/06001\n\nArgs:\n    session: Database session (injected)\n    resource: Resource name\n    geoid: Geographic identifier (county FIPS code)\n\nReturns:\n    AvailabilityResponse with from_month and to_month values\n\nRaises:\n    ResourceNotFoundException: If resource not found or no availability data",
+        "description": "Get seasonal availability window for a specific resource and geographic area.\n\nReturns the months during which the resource is available for harvest/collection.\n\nExample:\n    GET /v1/feedstocks/availability/resources/almond hulls/geoid/06001\n\nArgs:\n    session: Database session (injected)\n    resource: Resource name\n    geoid: Geographic identifier (county FIPS code)\n\nReturns:\n    AvailabilityResponse with from_month and to_month values\n\nRaises:\n    ResourceNotFoundException: If resource not found or no availability data",
         "operationId": "get_availability_by_resource_v1_feedstocks_availability_resources__resource__geoid__geoid__get",
         "security": [
           {
@@ -1222,10 +2033,10 @@
             "required": true,
             "schema": {
               "type": "string",
-              "description": "Resource name (e.g., almond_hulls, corn_stover)",
+              "description": "Resource name (e.g., almond hulls, corn stover whole). Use GET /v1/feedstocks/availability/resources to discover available values.",
               "title": "Resource"
             },
-            "description": "Resource name (e.g., almond_hulls, corn_stover)"
+            "description": "Resource name (e.g., almond hulls, corn stover whole). Use GET /v1/feedstocks/availability/resources to discover available values."
           },
           {
             "name": "geoid",
@@ -1237,6 +2048,22 @@
               "title": "Geoid"
             },
             "description": "Geographic identifier (e.g., 06001)"
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
           }
         ],
         "responses": {
@@ -1247,6 +2074,2149 @@
                 "schema": {
                   "$ref": "#/components/schemas/AvailabilityResponse"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/geospatial/discovery/infrastructure": {
+      "get": {
+        "tags": [
+          "geospatial"
+        ],
+        "summary": "Discover available California infrastructure types, categories, and counts",
+        "description": "List valid `facility_type` and `category` values with record and county coverage counts.\n\nCall this discovery endpoint first to find valid `facility_type` and `category`\nfilter values for `/v1/geospatial/infrastructure`, `/v1/geospatial/infrastructure/proximity`,\nand `/v1/geospatial/biomass/within-distance`.",
+        "operationId": "discover_infrastructure_v1_geospatial_discovery_infrastructure_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureDiscoveryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/geospatial/infrastructure": {
+      "get": {
+        "tags": [
+          "geospatial"
+        ],
+        "summary": "Search and list California infrastructure facilities and transport networks",
+        "description": "Return California infrastructure facilities/segments with coordinates, headline throughput, and JSONB properties.",
+        "operationId": "list_infrastructure_v1_geospatial_infrastructure_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "facility_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated facility_type values (e.g. 'tomato_processor' or 'livestock_anaerobic_digester,msw_anaerobic_digester'). Call /v1/geospatial/discovery/infrastructure for valid values.",
+              "title": "Facility Type"
+            },
+            "description": "Comma-separated facility_type values (e.g. 'tomato_processor' or 'livestock_anaerobic_digester,msw_anaerobic_digester'). Call /v1/geospatial/discovery/infrastructure for valid values."
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated category values (conversion, energy, feedstock_source, processing, transport, waste)",
+              "title": "Category"
+            },
+            "description": "Comma-separated category values (conversion, energy, feedstock_source, processing, transport, waste)"
+          },
+          {
+            "name": "county",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated California county names (case-insensitive, e.g. 'merced,stanislaus')",
+              "title": "County"
+            },
+            "description": "Comma-separated California county names (case-insensitive, e.g. 'merced,stanislaus')"
+          },
+          {
+            "name": "region",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated California region names (case-insensitive)",
+              "title": "Region"
+            },
+            "description": "Comma-separated California region names (case-insensitive)"
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive substring search across facility name, commodity, and sub_type",
+              "title": "Search"
+            },
+            "description": "Case-insensitive substring search across facility name, commodity, and sub_type"
+          },
+          {
+            "name": "commodity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Case-insensitive substring filter on commodity/feedstock or name (e.g. 'almond')",
+              "title": "Commodity"
+            },
+            "description": "Case-insensitive substring filter on commodity/feedstock or name (e.g. 'almond')"
+          },
+          {
+            "name": "has_capacity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter to facilities with (true) or without (false) a headline capacity/throughput metric",
+              "title": "Has Capacity"
+            },
+            "description": "Filter to facilities with (true) or without (false) a headline capacity/throughput metric"
+          },
+          {
+            "name": "min_lat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 42.5,
+                  "minimum": 32.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bounding box min latitude (WGS84)",
+              "title": "Min Lat"
+            },
+            "description": "Bounding box min latitude (WGS84)"
+          },
+          {
+            "name": "max_lat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 42.5,
+                  "minimum": 32.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bounding box max latitude (WGS84)",
+              "title": "Max Lat"
+            },
+            "description": "Bounding box max latitude (WGS84)"
+          },
+          {
+            "name": "min_lon",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": -113.5,
+                  "minimum": -125.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bounding box min longitude (WGS84)",
+              "title": "Min Lon"
+            },
+            "description": "Bounding box min longitude (WGS84)"
+          },
+          {
+            "name": "max_lon",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": -113.5,
+                  "minimum": -125.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Bounding box max longitude (WGS84)",
+              "title": "Max Lon"
+            },
+            "description": "Bounding box max longitude (WGS84)"
+          },
+          {
+            "name": "center_lat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 42.5,
+                  "minimum": 32.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Point-radius center latitude (WGS84); requires center_lon and radius_miles",
+              "title": "Center Lat"
+            },
+            "description": "Point-radius center latitude (WGS84); requires center_lon and radius_miles"
+          },
+          {
+            "name": "center_lon",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": -113.5,
+                  "minimum": -125.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Point-radius center longitude (WGS84); requires center_lat and radius_miles",
+              "title": "Center Lon"
+            },
+            "description": "Point-radius center longitude (WGS84); requires center_lat and radius_miles"
+          },
+          {
+            "name": "radius_miles",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 250.0,
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Point-radius search distance in miles (0.1-250)",
+              "title": "Radius Miles"
+            },
+            "description": "Point-radius search distance in miles (0.1-250)"
+          },
+          {
+            "name": "include_geometry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include simplified EPSG:4326 GeoJSON geometry on each item (default false; caps limit at 50)",
+              "default": false,
+              "title": "Include Geometry"
+            },
+            "description": "Include simplified EPSG:4326 GeoJSON geometry on each item (default false; caps limit at 50)"
+          },
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 10000,
+              "minimum": 0,
+              "description": "Number of records to skip",
+              "default": 0,
+              "title": "Skip"
+            },
+            "description": "Number of records to skip"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "Maximum number of records to return (1-500; max 50 when include_geometry=true)",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "Maximum number of records to return (1-500; max 50 when include_geometry=true)"
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InfrastructureListResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/geospatial/infrastructure/proximity": {
+      "get": {
+        "tags": [
+          "geospatial"
+        ],
+        "summary": "Compute nearest-neighbor distance statistics between two infrastructure subsets",
+        "description": "Compute PostGIS KNN nearest-neighbor distance statistics (mean, median, p90, min, max in miles).",
+        "operationId": "get_infrastructure_proximity_stats_v1_geospatial_infrastructure_proximity_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "origin_facility_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated origin facility_type filter",
+              "title": "Origin Facility Type"
+            },
+            "description": "Comma-separated origin facility_type filter"
+          },
+          {
+            "name": "origin_category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated origin category filter",
+              "title": "Origin Category"
+            },
+            "description": "Comma-separated origin category filter"
+          },
+          {
+            "name": "origin_search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Origin name/commodity/sub_type substring filter",
+              "title": "Origin Search"
+            },
+            "description": "Origin name/commodity/sub_type substring filter"
+          },
+          {
+            "name": "origin_commodity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Origin commodity/feedstock filter (e.g. 'almond')",
+              "title": "Origin Commodity"
+            },
+            "description": "Origin commodity/feedstock filter (e.g. 'almond')"
+          },
+          {
+            "name": "origin_county",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated origin county filter",
+              "title": "Origin County"
+            },
+            "description": "Comma-separated origin county filter"
+          },
+          {
+            "name": "target_facility_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated target facility_type filter (e.g. 'livestock_anaerobic_digester,msw_anaerobic_digester' or 'railway')",
+              "title": "Target Facility Type"
+            },
+            "description": "Comma-separated target facility_type filter (e.g. 'livestock_anaerobic_digester,msw_anaerobic_digester' or 'railway')"
+          },
+          {
+            "name": "target_category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated target category filter",
+              "title": "Target Category"
+            },
+            "description": "Comma-separated target category filter"
+          },
+          {
+            "name": "target_search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Target name/commodity/sub_type substring filter",
+              "title": "Target Search"
+            },
+            "description": "Target name/commodity/sub_type substring filter"
+          },
+          {
+            "name": "target_commodity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Target commodity/feedstock filter",
+              "title": "Target Commodity"
+            },
+            "description": "Target commodity/feedstock filter"
+          },
+          {
+            "name": "radius_miles",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 250.0,
+                  "exclusiveMinimum": 0.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional threshold in miles to count how many origins fall within radius_miles of a target",
+              "title": "Radius Miles"
+            },
+            "description": "Optional threshold in miles to count how many origins fall within radius_miles of a target"
+          },
+          {
+            "name": "sample_limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 0,
+              "description": "Number of closest origin->target pairs to return (0-100)",
+              "default": 20,
+              "title": "Sample Limit"
+            },
+            "description": "Number of closest origin->target pairs to return (0-100)"
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProximityStatsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/geospatial/biomass/within-distance": {
+      "get": {
+        "tags": [
+          "geospatial"
+        ],
+        "summary": "Aggregate LandIQ hex biomass availability within a distance of a point or infrastructure set",
+        "description": "Aggregate LandIQ 2 km hex acreage and dry/collectible/wet biomass tons within `radius_miles`.",
+        "operationId": "get_biomass_within_distance_v1_geospatial_biomass_within_distance_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "resource",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100,
+              "description": "Normalized BioCirV resource name (e.g. 'almond shells')",
+              "title": "Resource"
+            },
+            "description": "Normalized BioCirV resource name (e.g. 'almond shells')"
+          },
+          {
+            "name": "radius_miles",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "number",
+              "maximum": 250.0,
+              "exclusiveMinimum": 0.0,
+              "description": "Search radius in miles (0.1-250)",
+              "default": 10.0,
+              "title": "Radius Miles"
+            },
+            "description": "Search radius in miles (0.1-250)"
+          },
+          {
+            "name": "latitude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": 42.5,
+                  "minimum": 32.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Anchor point latitude (WGS84)",
+              "title": "Latitude"
+            },
+            "description": "Anchor point latitude (WGS84)"
+          },
+          {
+            "name": "longitude",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number",
+                  "maximum": -113.5,
+                  "minimum": -125.0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Anchor point longitude (WGS84)",
+              "title": "Longitude"
+            },
+            "description": "Anchor point longitude (WGS84)"
+          },
+          {
+            "name": "near_facility_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated anchor infrastructure facility_type (e.g. 'railway')",
+              "title": "Near Facility Type"
+            },
+            "description": "Comma-separated anchor infrastructure facility_type (e.g. 'railway')"
+          },
+          {
+            "name": "near_category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Comma-separated anchor infrastructure category",
+              "title": "Near Category"
+            },
+            "description": "Comma-separated anchor infrastructure category"
+          },
+          {
+            "name": "near_commodity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Anchor infrastructure commodity filter",
+              "title": "Near Commodity"
+            },
+            "description": "Anchor infrastructure commodity filter"
+          },
+          {
+            "name": "near_search",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Anchor infrastructure name/commodity search",
+              "title": "Near Search"
+            },
+            "description": "Anchor infrastructure name/commodity search"
+          },
+          {
+            "name": "county",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 250
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Optional comma-separated county filter on biomass hexes",
+              "title": "County"
+            },
+            "description": "Optional comma-separated county filter on biomass hexes"
+          },
+          {
+            "name": "include_hexes",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include matching 2 km hex cells in response",
+              "default": true,
+              "title": "Include Hexes"
+            },
+            "description": "Include matching 2 km hex cells in response"
+          },
+          {
+            "name": "include_geometry",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include simplified EPSG:4326 GeoJSON polygon on each hex (caps limit at 50)",
+              "default": false,
+              "title": "Include Geometry"
+            },
+            "description": "Include simplified EPSG:4326 GeoJSON polygon on each hex (caps limit at 50)"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 500,
+              "minimum": 1,
+              "description": "Maximum hex rows to return (1-500)",
+              "default": 100,
+              "title": "Limit"
+            },
+            "description": "Maximum hex rows to return (1-500)"
+          },
+          {
+            "name": "X-API-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BiomassWithinDistanceResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/auth/config": {
+      "get": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Get Portal Auth Public Config",
+        "description": "Return public OIDC configuration (`google_client_id`, `allowed_domains`) for `login.html`.",
+        "operationId": "get_portal_auth_public_config_v1_qc_auth_config_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Portal Auth Public Config V1 Qc Auth Config Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/auth/google": {
+      "post": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Login With Google Oidc",
+        "description": "Verify a Google OIDC ID token, enforce domain/email allowlist, and set `biocirv_portal_token`.",
+        "operationId": "login_with_google_oidc_v1_qc_auth_google_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleAuthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Login With Google Oidc V1 Qc Auth Google Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/auth/dev-login": {
+      "post": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Login Local Dev",
+        "description": "Localhost-only developer login that still enforces the portal domain/email allowlist.",
+        "operationId": "login_local_dev_v1_qc_auth_dev_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DevLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Login Local Dev V1 Qc Auth Dev Login Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/auth/me": {
+      "get": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Get Current Portal User",
+        "description": "Return the authenticated portal user's identity, role, and open assigned review count.",
+        "operationId": "get_current_portal_user_v1_qc_auth_me_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Current Portal User V1 Qc Auth Me Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/auth/logout": {
+      "post": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Logout Portal User",
+        "description": "Clear the `biocirv_portal_token` cookie.",
+        "operationId": "logout_portal_user_v1_qc_auth_logout_post",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Logout Portal User V1 Qc Auth Logout Post"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/findings": {
+      "get": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "List Qc Decisions",
+        "description": "List QC review decisions with optional queue and facet filters.",
+        "operationId": "list_qc_decisions_v1_qc_findings_get",
+        "parameters": [
+          {
+            "name": "assigned_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by 'me', 'unassigned', or a specific analyst email.",
+              "title": "Assigned To"
+            },
+            "description": "Filter by 'me', 'unassigned', or a specific analyst email."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by decision_status (e.g. 'open', 'in_review', 'needs_retest', 'resolved').",
+              "title": "Status"
+            },
+            "description": "Filter by decision_status (e.g. 'open', 'in_review', 'needs_retest', 'resolved')."
+          },
+          {
+            "name": "decision_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decision Status"
+            }
+          },
+          {
+            "name": "flag_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flag Type"
+            }
+          },
+          {
+            "name": "resource_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resource Name"
+            }
+          },
+          {
+            "name": "analysis_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Analysis Type"
+            }
+          },
+          {
+            "name": "parameter_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parameter Name"
+            }
+          },
+          {
+            "name": "synced_to_gsheet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Synced To Gsheet"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Qc Decisions V1 Qc Findings Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Send Selection Tray To Workbench",
+        "description": "Create or update open/in_review `QcReviewDecision` rows from the Products 2 & 3 Selection & Export Tray.",
+        "operationId": "send_selection_tray_to_workbench_v1_qc_findings_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrayToWorkbenchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Send Selection Tray To Workbench V1 Qc Findings Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/decisions": {
+      "get": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "List Qc Decisions",
+        "description": "List QC review decisions with optional queue and facet filters.",
+        "operationId": "list_qc_decisions_v1_qc_decisions_get",
+        "parameters": [
+          {
+            "name": "assigned_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by 'me', 'unassigned', or a specific analyst email.",
+              "title": "Assigned To"
+            },
+            "description": "Filter by 'me', 'unassigned', or a specific analyst email."
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by decision_status (e.g. 'open', 'in_review', 'needs_retest', 'resolved').",
+              "title": "Status"
+            },
+            "description": "Filter by decision_status (e.g. 'open', 'in_review', 'needs_retest', 'resolved')."
+          },
+          {
+            "name": "decision_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decision Status"
+            }
+          },
+          {
+            "name": "flag_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flag Type"
+            }
+          },
+          {
+            "name": "resource_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resource Name"
+            }
+          },
+          {
+            "name": "analysis_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Analysis Type"
+            }
+          },
+          {
+            "name": "parameter_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parameter Name"
+            }
+          },
+          {
+            "name": "synced_to_gsheet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Synced To Gsheet"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response List Qc Decisions V1 Qc Decisions Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Create Or Update Stage1 Decision",
+        "description": "Record a Stage 1 QC review decision (`analyst` or `admin`).\n\nImmediately updates `qc_review_decision`, the analytical record table in PostgreSQL,\nand the seed CSV, while setting `synced_to_gsheet = False`.",
+        "operationId": "create_or_update_stage1_decision_v1_qc_decisions_post",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Stage1DecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Create Or Update Stage1 Decision V1 Qc Decisions Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/tray-to-workbench": {
+      "post": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Send Selection Tray To Workbench",
+        "description": "Create or update open/in_review `QcReviewDecision` rows from the Products 2 & 3 Selection & Export Tray.",
+        "operationId": "send_selection_tray_to_workbench_v1_qc_tray_to_workbench_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrayToWorkbenchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Send Selection Tray To Workbench V1 Qc Tray To Workbench Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/decisions/{decision_id}/assign": {
+      "patch": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Assign Qc Decision",
+        "description": "Assign or unassign a `QcReviewDecision` (and any replicate-group siblings) to an analyst email.",
+        "operationId": "assign_qc_decision_v1_qc_decisions__decision_id__assign_patch",
+        "parameters": [
+          {
+            "name": "decision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Decision Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignDecisionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Assign Qc Decision V1 Qc Decisions  Decision Id  Assign Patch"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/decisions/assign-batch": {
+      "post": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Assign Qc Decisions Batch",
+        "description": "Atomically bulk-assign multiple existing or static-candidate QC flags to an analyst.",
+        "operationId": "assign_qc_decisions_batch_v1_qc_decisions_assign_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchAssignRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Assign Qc Decisions Batch V1 Qc Decisions Assign Batch Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/decisions/{decision_id}/revert": {
+      "post": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Revert Qc Decision Endpoint",
+        "description": "Revert a previously saved QC decision (`analyst` or `admin`) back to `open` and restore `old_qc_pass`.",
+        "operationId": "revert_qc_decision_endpoint_v1_qc_decisions__decision_id__revert_post",
+        "parameters": [
+          {
+            "name": "decision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Decision Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RevertDecisionRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Revert Qc Decision Endpoint V1 Qc Decisions  Decision Id  Revert Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/summary": {
+      "get": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Get Qc Review Summary",
+        "description": "Return aggregate queue counts for the QC Audit Workbench.",
+        "operationId": "get_qc_review_summary_v1_qc_summary_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Qc Review Summary V1 Qc Summary Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/export.csv": {
+      "get": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Export Qc Decisions Csv",
+        "description": "Export filtered `QcReviewDecision` rows as a CSV attachment.",
+        "operationId": "export_qc_decisions_csv_v1_qc_export_csv_get",
+        "parameters": [
+          {
+            "name": "assigned_to",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Assigned To"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "decision_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Decision Status"
+            }
+          },
+          {
+            "name": "flag_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Flag Type"
+            }
+          },
+          {
+            "name": "resource_name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Resource Name"
+            }
+          },
+          {
+            "name": "analysis_type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Analysis Type"
+            }
+          },
+          {
+            "name": "synced_to_gsheet",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Synced To Gsheet"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/gsheet-sync/health": {
+      "get": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Get Gsheet Writeback Health",
+        "description": "Admin-only diagnostic endpoint: inspect Google Sheets credentials, service account, and target sheets.",
+        "operationId": "get_gsheet_writeback_health_v1_qc_gsheet_sync_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Gsheet Writeback Health V1 Qc Gsheet Sync Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/gsheet-health": {
+      "get": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Get Gsheet Writeback Health",
+        "description": "Admin-only diagnostic endpoint: inspect Google Sheets credentials, service account, and target sheets.",
+        "operationId": "get_gsheet_writeback_health_v1_qc_gsheet_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Get Gsheet Writeback Health V1 Qc Gsheet Health Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/decisions/{decision_id}/sync-gsheet": {
+      "post": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Sync Decision To Gsheet Endpoint",
+        "description": "Admin-only Stage 2 endpoint: sync a single resolved QC decision to Google Sheets.",
+        "operationId": "sync_decision_to_gsheet_endpoint_v1_qc_decisions__decision_id__sync_gsheet_post",
+        "parameters": [
+          {
+            "name": "decision_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Decision Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Sync Decision To Gsheet Endpoint V1 Qc Decisions  Decision Id  Sync Gsheet Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/decisions/sync-gsheet-batch": {
+      "post": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Sync Pending Decisions Batch Endpoint",
+        "description": "Admin-only Stage 2 endpoint: batch-sync pending resolved QC decisions to Google Sheets.",
+        "operationId": "sync_pending_decisions_batch_endpoint_v1_qc_decisions_sync_gsheet_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/BatchGSheetSyncRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Payload"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Sync Pending Decisions Batch Endpoint V1 Qc Decisions Sync Gsheet Batch Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/github-issue": {
+      "post": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "Create Github Bug Issue",
+        "description": "Create a GitHub issue via REST API when `GITHUB_TOKEN` is set, persist to `qc_review_decision`, and return a pre-filled issue URL.",
+        "operationId": "create_github_bug_issue_v1_qc_github_issue_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GitHubIssueRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response Create Github Bug Issue V1 Qc Github Issue Post"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/qc/bug-issues": {
+      "get": {
+        "tags": [
+          "qc-review"
+        ],
+        "summary": "List Portal Bug Issues",
+        "description": "List portal bug reports persisted in `qc_review_decision` (`record_table='portal_bug_report'`).",
+        "operationId": "list_portal_bug_issues_v1_qc_bug_issues_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object",
+                  "title": "Response List Portal Bug Issues V1 Qc Bug Issues Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/dashboards/{subpath}": {
+      "get": {
+        "tags": [
+          "dashboards"
+        ],
+        "summary": "Get Dashboard Asset",
+        "description": "Serve an authenticated BioCirV dashboard asset from local disk or GCS.",
+        "operationId": "get_dashboard_asset_v1_dashboards__subpath__get",
+        "parameters": [
+          {
+            "name": "subpath",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Subpath"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -1341,6 +4311,222 @@
         "title": "AnalysisListResponse",
         "description": "Response for list of feedstock analysis parameters.\n\nReturned when listing all analysis parameters for a resource and geoid."
       },
+      "ApiKeyCreate": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "api_user_id": {
+            "type": "integer",
+            "title": "Api User Id"
+          },
+          "rate_limit_per_minute": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Rate Limit Per Minute",
+            "default": 60
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "api_user_id"
+        ],
+        "title": "ApiKeyCreate",
+        "description": "Payload for creating a new per-client API key."
+      },
+      "ApiKeyCreateResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "key_prefix": {
+            "type": "string",
+            "title": "Key Prefix"
+          },
+          "raw_key": {
+            "type": "string",
+            "title": "Raw Key"
+          },
+          "rate_limit_per_minute": {
+            "type": "integer",
+            "title": "Rate Limit Per Minute"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "key_prefix",
+          "raw_key",
+          "rate_limit_per_minute"
+        ],
+        "title": "ApiKeyCreateResponse",
+        "description": "Response after creating a new API key.\n\nraw_key is the only time the plaintext key is returned \u2014 it is not stored."
+      },
+      "ApiKeyResponse": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "key_prefix": {
+            "type": "string",
+            "title": "Key Prefix"
+          },
+          "api_user_id": {
+            "type": "integer",
+            "title": "Api User Id"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "rate_limit_per_minute": {
+            "type": "integer",
+            "title": "Rate Limit Per Minute"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "key_prefix",
+          "api_user_id",
+          "is_active",
+          "rate_limit_per_minute"
+        ],
+        "title": "ApiKeyResponse",
+        "description": "Public representation of an API key (no hash, no raw key)."
+      },
+      "ApiKeyUpdate": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128,
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "rate_limit_per_minute": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Limit Per Minute"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "ApiKeyUpdate",
+        "description": "Payload for updating a key's name or rate limit.\n\nOnly ``name`` and ``rate_limit_per_minute`` are mutable via PATCH.\nTo deactivate a key use DELETE (soft-deactivation); re-activation\nrequires issuing a new key."
+      },
+      "AssignDecisionRequest": {
+        "properties": {
+          "assigned_to_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned To Email",
+            "description": "Target analyst email, 'me', or None/empty to unassign."
+          },
+          "record_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Ids",
+            "description": "Optional list of sibling record_ids in the replicate group to assign."
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope",
+            "description": "Optional assignment scope ('group' or 'row'). Defaults to 'group'.",
+            "default": "group"
+          }
+        },
+        "type": "object",
+        "title": "AssignDecisionRequest",
+        "description": "Request body for `PATCH /v1/qc/decisions/{id}/assign`."
+      },
       "AvailabilityResponse": {
         "properties": {
           "resource": {
@@ -1377,6 +4563,445 @@
         ],
         "title": "AvailabilityResponse",
         "description": "Response for resource availability data.\n\nReturned when requesting seasonal availability for a resource and geoid."
+      },
+      "BatchAssignItem": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "decision_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Id"
+          },
+          "record_table": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Table"
+          },
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Id"
+          },
+          "record_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Ids"
+          },
+          "replicate_group_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replicate Group Key"
+          },
+          "resource_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resource Name"
+          },
+          "analysis_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Type"
+          },
+          "parameter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parameter Name"
+          },
+          "flag_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag Type"
+          },
+          "flag_trigger_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag Trigger Value"
+          },
+          "old_qc_pass": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Qc Pass"
+          },
+          "review_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Note"
+          }
+        },
+        "type": "object",
+        "title": "BatchAssignItem",
+        "description": "Single item in a bulk assignment request (`POST /v1/qc/decisions/assign-batch`)."
+      },
+      "BatchAssignRequest": {
+        "properties": {
+          "assigned_to_email": {
+            "type": "string",
+            "title": "Assigned To Email",
+            "description": "Target analyst email address or 'me'.",
+            "default": ""
+          },
+          "assigned_by_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned By Email",
+            "description": "Optional actor email address performing the batch assignment."
+          },
+          "review_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Note"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BatchAssignItem"
+            },
+            "type": "array",
+            "title": "Items"
+          }
+        },
+        "type": "object",
+        "title": "BatchAssignRequest",
+        "description": "Request body for `POST /v1/qc/decisions/assign-batch`."
+      },
+      "BatchGSheetSyncRequest": {
+        "properties": {
+          "decision_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Ids"
+          }
+        },
+        "type": "object",
+        "title": "BatchGSheetSyncRequest",
+        "description": "Optional request body for `POST /v1/qc/decisions/sync-gsheet-batch`."
+      },
+      "BiomassHexItem": {
+        "properties": {
+          "hex_id": {
+            "type": "string",
+            "title": "Hex Id"
+          },
+          "resource_name": {
+            "type": "string",
+            "title": "Resource Name"
+          },
+          "county_name": {
+            "type": "string",
+            "title": "County Name"
+          },
+          "primary_ag_product": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Ag Product"
+          },
+          "hex_acres": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Hex Acres"
+          },
+          "parcel_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Parcel Count"
+          },
+          "biomass_estimation_method": {
+            "type": "string",
+            "title": "Biomass Estimation Method"
+          },
+          "volume_reference_year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Volume Reference Year"
+          },
+          "gross_dry_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gross Dry Tons"
+          },
+          "collectible_dry_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Collectible Dry Tons"
+          },
+          "wet_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wet Tons"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "geometry_geojson": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometry Geojson"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hex_id",
+          "resource_name",
+          "county_name",
+          "hex_acres",
+          "parcel_count",
+          "biomass_estimation_method"
+        ],
+        "title": "BiomassHexItem",
+        "description": "2 km EPSG:3310 hexagonal biomass rollup cell (`biocirv_public.mv_landiq_biomass_hex`)."
+      },
+      "BiomassWithinDistanceResponse": {
+        "properties": {
+          "resource_name": {
+            "type": "string",
+            "title": "Resource Name"
+          },
+          "radius_miles": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Radius Miles"
+          },
+          "anchor_description": {
+            "type": "string",
+            "title": "Anchor Description"
+          },
+          "matching_hex_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Matching Hex Count"
+          },
+          "total_acres": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Total Acres",
+            "default": 0.0
+          },
+          "total_gross_dry_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Gross Dry Tons"
+          },
+          "total_collectible_dry_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Collectible Dry Tons"
+          },
+          "total_wet_tons": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total Wet Tons"
+          },
+          "counties": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Counties"
+          },
+          "hexes": {
+            "items": {
+              "$ref": "#/components/schemas/BiomassHexItem"
+            },
+            "type": "array",
+            "title": "Hexes"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "resource_name",
+          "radius_miles",
+          "anchor_description",
+          "matching_hex_count"
+        ],
+        "title": "BiomassWithinDistanceResponse",
+        "description": "Aggregated biomass availability within a specified distance of a point or infrastructure set."
       },
       "Body_login_v1_auth_token_post": {
         "properties": {
@@ -1651,6 +5276,33 @@
         "title": "DataItemResponse",
         "description": "Individual data item in list responses.\n\nUsed when listing all parameters for a crop/resource/geoid combination.\nEach item represents one parameter with its value and metadata."
       },
+      "DevLoginRequest": {
+        "properties": {
+          "email": {
+            "type": "string",
+            "title": "Email",
+            "description": "Whitelisted analyst or admin email address."
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "Optional display name."
+          }
+        },
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "title": "DevLoginRequest",
+        "description": "Request body for localhost-only developer login."
+      },
       "DiscoveryResponse": {
         "properties": {
           "values": {
@@ -1669,6 +5321,136 @@
         "title": "DiscoveryResponse",
         "description": "List of distinct queryable values for a given field."
       },
+      "FacilityTypeSummary": {
+        "properties": {
+          "facility_type": {
+            "type": "string",
+            "title": "Facility Type"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "geometry_type": {
+            "type": "string",
+            "title": "Geometry Type"
+          },
+          "record_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Record Count"
+          },
+          "with_capacity_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "With Capacity Count"
+          },
+          "counties_covered": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Counties Covered"
+          }
+        },
+        "type": "object",
+        "required": [
+          "facility_type",
+          "category",
+          "geometry_type",
+          "record_count",
+          "with_capacity_count",
+          "counties_covered"
+        ],
+        "title": "FacilityTypeSummary",
+        "description": "Coverage summary for a single infrastructure facility type in California."
+      },
+      "GitHubIssueRequest": {
+        "properties": {
+          "title": {
+            "type": "string",
+            "title": "Title",
+            "default": "BioCirV Dashboard Bug Report"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category",
+            "default": "UI / Chart Rendering Bug"
+          },
+          "description": {
+            "type": "string",
+            "title": "Description",
+            "default": ""
+          },
+          "expected_behavior": {
+            "type": "string",
+            "title": "Expected Behavior",
+            "default": ""
+          },
+          "page": {
+            "type": "string",
+            "title": "Page",
+            "default": "Dashboard"
+          },
+          "resource": {
+            "type": "string",
+            "title": "Resource",
+            "default": "all"
+          },
+          "domain_tab": {
+            "type": "string",
+            "title": "Domain Tab",
+            "default": "overview"
+          },
+          "qc_filter": {
+            "type": "string",
+            "title": "Qc Filter",
+            "default": "pass"
+          },
+          "query_string": {
+            "type": "string",
+            "title": "Query String",
+            "default": "(none)"
+          },
+          "create_via_api": {
+            "type": "boolean",
+            "title": "Create Via Api",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "GitHubIssueRequest",
+        "description": "Request payload for `/v1/qc/github-issue` from the dashboard Report a Bug modal."
+      },
+      "GoogleAuthRequest": {
+        "properties": {
+          "id_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id Token",
+            "description": "Google OIDC ID token."
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Credential",
+            "description": "Google Sign-In credential alias for ID token."
+          }
+        },
+        "type": "object",
+        "title": "GoogleAuthRequest",
+        "description": "Request body for Google OIDC login."
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1681,6 +5463,831 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "InfrastructureDiscoveryResponse": {
+        "properties": {
+          "total_records": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total Records"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Categories"
+          },
+          "facility_types": {
+            "items": {
+              "$ref": "#/components/schemas/FacilityTypeSummary"
+            },
+            "type": "array",
+            "title": "Facility Types"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total_records",
+          "categories",
+          "facility_types"
+        ],
+        "title": "InfrastructureDiscoveryResponse",
+        "description": "Discovery catalog of available infrastructure types and categories."
+      },
+      "InfrastructureItem": {
+        "properties": {
+          "infrastructure_uid": {
+            "type": "string",
+            "title": "Infrastructure Uid"
+          },
+          "source_table": {
+            "type": "string",
+            "title": "Source Table"
+          },
+          "source_id": {
+            "type": "string",
+            "title": "Source Id"
+          },
+          "facility_type": {
+            "type": "string",
+            "title": "Facility Type"
+          },
+          "category": {
+            "type": "string",
+            "title": "Category"
+          },
+          "sub_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sub Type"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "commodity_or_feedstock": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commodity Or Feedstock"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "county_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "County Name"
+          },
+          "region_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region Name"
+          },
+          "geoid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geoid"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "latitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Latitude"
+          },
+          "longitude": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Longitude"
+          },
+          "geometry_type": {
+            "type": "string",
+            "title": "Geometry Type"
+          },
+          "primary_capacity_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Capacity Value"
+          },
+          "primary_capacity_unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Capacity Unit"
+          },
+          "primary_capacity_metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Primary Capacity Metric"
+          },
+          "distance_miles": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance Miles",
+            "description": "Distance in miles from (center_lat, center_lon) when a point-radius filter is provided"
+          },
+          "properties": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Properties"
+          },
+          "geometry_geojson": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometry Geojson",
+            "description": "GeoJSON geometry in EPSG:4326 (populated only when include_geometry=true)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "infrastructure_uid",
+          "source_table",
+          "source_id",
+          "facility_type",
+          "category",
+          "geometry_type"
+        ],
+        "title": "InfrastructureItem",
+        "description": "Flattened California infrastructure record (`biocirv_public.mv_infrastructure`)."
+      },
+      "InfrastructureListResponse": {
+        "properties": {
+          "total": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Total",
+            "description": "Total matching records before pagination"
+          },
+          "skip": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Skip"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Limit"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "description": "True when more matching records exist beyond skip + len(data)"
+          },
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/InfrastructureItem"
+            },
+            "type": "array",
+            "title": "Data"
+          }
+        },
+        "type": "object",
+        "required": [
+          "total",
+          "skip",
+          "limit",
+          "truncated",
+          "data"
+        ],
+        "title": "InfrastructureListResponse",
+        "description": "Bounded paginated list of California infrastructure facilities/segments."
+      },
+      "ProximityPairItem": {
+        "properties": {
+          "origin_uid": {
+            "type": "string",
+            "title": "Origin Uid"
+          },
+          "origin_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin Name"
+          },
+          "origin_facility_type": {
+            "type": "string",
+            "title": "Origin Facility Type"
+          },
+          "origin_county": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin County"
+          },
+          "target_uid": {
+            "type": "string",
+            "title": "Target Uid"
+          },
+          "target_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Name"
+          },
+          "target_facility_type": {
+            "type": "string",
+            "title": "Target Facility Type"
+          },
+          "target_county": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target County"
+          },
+          "distance_miles": {
+            "type": "number",
+            "minimum": 0.0,
+            "title": "Distance Miles"
+          }
+        },
+        "type": "object",
+        "required": [
+          "origin_uid",
+          "origin_facility_type",
+          "target_uid",
+          "target_facility_type",
+          "distance_miles"
+        ],
+        "title": "ProximityPairItem",
+        "description": "Nearest-neighbor pairing between an origin facility and its closest target."
+      },
+      "ProximityStatsResponse": {
+        "properties": {
+          "origin_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Origin Count"
+          },
+          "matched_count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Matched Count"
+          },
+          "mean_distance_miles": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mean Distance Miles"
+          },
+          "median_distance_miles": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Median Distance Miles"
+          },
+          "p90_distance_miles": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "P90 Distance Miles"
+          },
+          "min_distance_miles": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Distance Miles"
+          },
+          "max_distance_miles": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Distance Miles"
+          },
+          "radius_miles": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Radius Miles"
+          },
+          "within_radius_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Within Radius Count",
+            "description": "Number of origin records whose nearest target is within radius_miles"
+          },
+          "sample_pairs": {
+            "items": {
+              "$ref": "#/components/schemas/ProximityPairItem"
+            },
+            "type": "array",
+            "title": "Sample Pairs"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "origin_count",
+          "matched_count"
+        ],
+        "title": "ProximityStatsResponse",
+        "description": "Nearest-neighbor distance statistics between two infrastructure subsets."
+      },
+      "RevertDecisionRequest": {
+        "properties": {
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "default": "Reverted to open review queue"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "review_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Note"
+          },
+          "revert_to_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revert To Status"
+          },
+          "sync_to_gsheet": {
+            "type": "boolean",
+            "title": "Sync To Gsheet",
+            "description": "If true and caller is admin and decision was previously synced to Google Sheets, also revert the Google Sheet cell.",
+            "default": false
+          },
+          "sync_gsheet": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sync Gsheet"
+          }
+        },
+        "type": "object",
+        "title": "RevertDecisionRequest",
+        "description": "Request body for `POST /v1/qc/decisions/{id}/revert`."
+      },
+      "Stage1DecisionRequest": {
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "decision_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Id"
+          },
+          "record_table": {
+            "type": "string",
+            "title": "Record Table",
+            "default": "proximate_record"
+          },
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Id"
+          },
+          "record_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Ids"
+          },
+          "target_record_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Record Ids"
+          },
+          "replicate_group_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replicate Group Key"
+          },
+          "resource_name": {
+            "type": "string",
+            "title": "Resource Name",
+            "default": "unknown"
+          },
+          "analysis_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Type"
+          },
+          "parameter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parameter Name"
+          },
+          "flag_type": {
+            "type": "string",
+            "title": "Flag Type",
+            "default": "analyst_flagged"
+          },
+          "flag_trigger_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag Trigger Value"
+          },
+          "old_qc_pass": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Qc Pass"
+          },
+          "previous_qc_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Previous Qc Status"
+          },
+          "new_qc_pass": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Qc Pass"
+          },
+          "new_qc_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "New Qc Status"
+          },
+          "decision_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Status"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "decision_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Action"
+          },
+          "decision": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "rationale_chips": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale Chips"
+          },
+          "rationale_tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale Tags"
+          },
+          "review_note": {
+            "type": "string",
+            "title": "Review Note",
+            "default": ""
+          },
+          "audit_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Audit Note"
+          },
+          "assigned_to_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned To Email"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope",
+            "description": "Optional decision scope: 'group' or 'row'. Defaults to 'group' when multiple record_ids or replicate_group_key are present."
+          }
+        },
+        "type": "object",
+        "title": "Stage1DecisionRequest",
+        "description": "Request body for creating or updating a Stage 1 QC review decision."
       },
       "SurveyDataResponse": {
         "properties": {
@@ -1943,6 +6550,400 @@
         ],
         "title": "Token",
         "description": "JWT access token response."
+      },
+      "TrayToWorkbenchRequest": {
+        "properties": {
+          "items": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/TrayWorkbenchItem"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Items"
+          },
+          "record_table": {
+            "type": "string",
+            "title": "Record Table",
+            "default": "proximate_record"
+          },
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Id"
+          },
+          "record_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Ids"
+          },
+          "replicate_group_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replicate Group Key"
+          },
+          "resource_name": {
+            "type": "string",
+            "title": "Resource Name",
+            "default": "unknown"
+          },
+          "analysis_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Type"
+          },
+          "parameter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parameter Name"
+          },
+          "flag_type": {
+            "type": "string",
+            "title": "Flag Type",
+            "default": "analyst_flagged"
+          },
+          "flag_trigger_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag Trigger Value"
+          },
+          "old_qc_pass": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Qc Pass"
+          },
+          "decision_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Status"
+          },
+          "decision_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Action"
+          },
+          "source_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Label"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "triage_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triage Scope"
+          },
+          "rationale_chips": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale Chips"
+          },
+          "assigned_to_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned To Email"
+          },
+          "review_note": {
+            "type": "string",
+            "title": "Review Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TrayToWorkbenchRequest",
+        "description": "Request body for `POST /v1/qc/tray-to-workbench`."
+      },
+      "TrayWorkbenchItem": {
+        "properties": {
+          "record_table": {
+            "type": "string",
+            "title": "Record Table",
+            "default": "proximate_record"
+          },
+          "record_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Id"
+          },
+          "record_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Record Ids"
+          },
+          "replicate_group_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replicate Group Key"
+          },
+          "resource_name": {
+            "type": "string",
+            "title": "Resource Name",
+            "default": "unknown"
+          },
+          "analysis_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Analysis Type"
+          },
+          "parameter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parameter Name"
+          },
+          "flag_type": {
+            "type": "string",
+            "title": "Flag Type",
+            "default": "analyst_flagged"
+          },
+          "flag_trigger_value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Flag Trigger Value"
+          },
+          "old_qc_pass": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Old Qc Pass"
+          },
+          "decision_status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Status"
+          },
+          "decision_action": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision Action"
+          },
+          "source_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Label"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "triage_scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Triage Scope"
+          },
+          "rationale_chips": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rationale Chips"
+          },
+          "assigned_to_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Assigned To Email"
+          },
+          "review_note": {
+            "type": "string",
+            "title": "Review Note",
+            "default": ""
+          }
+        },
+        "type": "object",
+        "title": "TrayWorkbenchItem",
+        "description": "Single item or replicate group sent from the Selection & Export Tray to the Audit Workbench."
       },
       "UserCreate": {
         "properties": {
