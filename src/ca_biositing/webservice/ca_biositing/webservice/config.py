@@ -5,12 +5,24 @@ This module provides API-specific configuration using Pydantic Settings.
 
 from __future__ import annotations
 
-from typing import List
+from typing import List, Literal
+from urllib.parse import urlsplit
 
 from ca_biositing.webservice._version import __version__ as _pkg_version
 
 from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_JWT_SECRET = "changeme-only-for-local-dev-do-not-use-in-prod!!"
+DEFAULT_PORTAL_JWT_SECRET = "changeme-portal-only-for-local-dev-do-not-use-in-prod!!"
+LOOPBACK_BIND_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+LOCAL_MCP_HOSTS = ("localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*", "[::1]", "[::1]:*")
+LOCAL_MCP_ORIGINS = ("http://localhost:*", "http://127.0.0.1:*", "http://[::1]:*")
+
+
+def _env(name: str) -> AliasChoices:
+    """Accept the field name, the API_-prefixed name, and the bare name Cloud Run sets."""
+    return AliasChoices(name, f"API_{name.upper()}", name.upper())
 
 
 class WebServiceConfig(BaseSettings):
@@ -57,7 +69,7 @@ class WebServiceConfig(BaseSettings):
     # The default is a clearly-labeled dev-only value that satisfies the min_length
     # constraint; a runtime warning is emitted in main.py when it is still in use.
     jwt_secret_key: str = Field(
-        default="changeme-only-for-local-dev-do-not-use-in-prod!!",
+        default=DEFAULT_JWT_SECRET,
         min_length=32,
     )
     jwt_algorithm: str = "HS256"
@@ -154,6 +166,98 @@ class WebServiceConfig(BaseSettings):
             "PUBLIC_RATE_LIMIT_TRUSTED_PROXY_HOPS",
         ),
     )
+
+    # Deployment and MCP (spec §3 Configuration; proposal §5)
+    deployment_env: Literal["local", "staging", "production"] = Field(
+        default="production", validation_alias=_env("deployment_env")
+    )
+    dev_mode: bool = Field(default=False, validation_alias=_env("dev_mode"))
+    server_bind_host: str = Field(default="127.0.0.1", validation_alias=_env("server_bind_host"))
+    portal_jwt_secret_key: str = Field(
+        default=DEFAULT_PORTAL_JWT_SECRET, validation_alias=_env("portal_jwt_secret_key")
+    )
+    mcp_enabled: bool = Field(default=False, validation_alias=_env("mcp_enabled"))
+    mcp_resource_url: str = Field(
+        default="http://localhost:8000/mcp", validation_alias=_env("mcp_resource_url")
+    )
+    mcp_issuer_url: str = Field(default="", validation_alias=_env("mcp_issuer_url"))
+    authkit_domain: str = Field(default="", validation_alias=_env("authkit_domain"))
+    workos_api_key: str = Field(default="", validation_alias=_env("workos_api_key"))
+    workos_client_id: str = Field(default="", validation_alias=_env("workos_client_id"))
+    mcp_google_client_id: str = Field(default="", validation_alias=_env("mcp_google_client_id"))
+    mcp_google_client_secret: str = Field(
+        default="", validation_alias=_env("mcp_google_client_secret")
+    )
+    mcp_allowed_hosts: List[str] = Field(default=[], validation_alias=_env("mcp_allowed_hosts"))
+    mcp_allowed_origins: List[str] = Field(
+        default=[], validation_alias=_env("mcp_allowed_origins")
+    )
+    mcp_db_url: str = Field(default="", validation_alias=_env("mcp_db_url"))
+    mcp_rate_limit_per_minute: int = Field(
+        default=60, ge=1, validation_alias=_env("mcp_rate_limit_per_minute")
+    )
+
+    def mcp_hosts(self) -> list[str]:
+        if self.mcp_allowed_hosts or self.deployment_env != "local":
+            return list(self.mcp_allowed_hosts)
+        return list(LOCAL_MCP_HOSTS)
+
+    def mcp_origins(self) -> list[str]:
+        if self.mcp_allowed_origins or self.deployment_env != "local":
+            return list(self.mcp_allowed_origins)
+        return list(LOCAL_MCP_ORIGINS)
+
+
+class BootConfigError(RuntimeError):
+    def __init__(self, problems: list[str]):
+        self.problems = problems
+        super().__init__("Unsafe configuration:\n- " + "\n- ".join(problems))
+
+
+def _https(url: str) -> bool:
+    parts = urlsplit(url)
+    return parts.scheme == "https" and bool(parts.hostname)
+
+
+def check_boot_config(cfg: WebServiceConfig) -> None:
+    """Raise BootConfigError listing every unsafe setting (spec §3 Boot guard)."""
+    problems: list[str] = []
+    if cfg.dev_mode and cfg.server_bind_host not in LOOPBACK_BIND_HOSTS:
+        problems.append("dev_mode requires a loopback server_bind_host")
+    if cfg.deployment_env != "local":
+        if cfg.dev_mode:
+            problems.append("dev_mode is only allowed when deployment_env=local")
+        known = {"", DEFAULT_JWT_SECRET, DEFAULT_PORTAL_JWT_SECRET}
+        if cfg.jwt_secret_key in known:
+            problems.append("jwt_secret_key is empty or a known default")
+        if cfg.portal_jwt_secret_key in known:
+            problems.append("portal_jwt_secret_key is empty or a known default")
+        elif cfg.portal_jwt_secret_key == cfg.jwt_secret_key:
+            problems.append("portal_jwt_secret_key must differ from jwt_secret_key")
+        if not cfg.google_client_id:
+            problems.append("google_client_id (portal) is empty")
+        if cfg.mcp_enabled:
+            if not _https(cfg.authkit_domain):
+                problems.append("authkit_domain must be an https URL")
+            if not cfg.workos_api_key:
+                problems.append("workos_api_key is empty")
+            if not cfg.workos_client_id:
+                problems.append("workos_client_id is empty")
+            if cfg.mcp_issuer_url != cfg.authkit_domain:
+                problems.append("mcp_issuer_url must equal authkit_domain")
+            if not cfg.mcp_google_client_id:
+                problems.append("mcp_google_client_id is empty")
+            if not cfg.mcp_google_client_secret:
+                problems.append("mcp_google_client_secret is empty")
+            if not _https(cfg.mcp_resource_url):
+                problems.append("mcp_resource_url must be an https URL")
+            if not cfg.mcp_db_url:
+                problems.append("mcp_db_url is empty")
+            host = urlsplit(cfg.mcp_resource_url).hostname
+            if not cfg.mcp_allowed_hosts or host not in cfg.mcp_allowed_hosts:
+                problems.append("mcp_allowed_hosts must contain the mcp_resource_url host")
+    if problems:
+        raise BootConfigError(problems)
 
 
 # Global configuration instance

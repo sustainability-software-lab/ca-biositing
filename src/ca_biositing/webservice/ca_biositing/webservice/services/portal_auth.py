@@ -33,6 +33,7 @@ except ImportError:  # pragma: no cover
 _ORIG_VERIFY_OAUTH2_TOKEN = verify_oauth2_token
 
 PORTAL_COOKIE_NAME = "biocirv_portal_token"
+PORTAL_TOKEN_USE = "biocirv_portal"
 
 
 class PortalUser(BaseModel):
@@ -212,10 +213,10 @@ def create_portal_token(
         "email": user.email,
         "name": user.name,
         "role": user.role,
-        "token_use": "biocirv_portal",
+        "token_use": PORTAL_TOKEN_USE,
         "exp": expire,
     }
-    return jwt.encode(payload, cfg.jwt_secret_key, algorithm=cfg.jwt_algorithm)
+    return jwt.encode(payload, cfg.portal_jwt_secret_key, algorithm=cfg.jwt_algorithm)
 
 
 def decode_portal_token(
@@ -231,10 +232,12 @@ def decode_portal_token(
     try:
         payload = jwt.decode(
             token,
-            cfg.jwt_secret_key,
+            cfg.portal_jwt_secret_key,
             algorithms=[cfg.jwt_algorithm],
         )
     except jwt.InvalidTokenError:
+        return None
+    if payload.get("token_use") != PORTAL_TOKEN_USE:
         return None
 
     email = _normalize_email(payload.get("email") or payload.get("sub"))

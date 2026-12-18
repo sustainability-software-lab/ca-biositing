@@ -16,6 +16,18 @@ class Token(BaseModel):
     token_type: str
 
 
+def normalize_email(v: Optional[str]) -> Optional[str]:
+    """Trim and lowercase; empty becomes None; reject malformed addresses."""
+    if v is None:
+        return None
+    v = v.strip().lower()
+    if not v:
+        return None
+    if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v):
+        raise ValueError("Invalid email address")
+    return v
+
+
 class UserCreate(BaseModel):
     """Payload for creating a new API user."""
 
@@ -25,14 +37,10 @@ class UserCreate(BaseModel):
     full_name: Optional[str] = None
     is_admin: bool = False
 
-    @field_validator("email", mode="before")
+    @field_validator("email")
     @classmethod
     def validate_email(cls, v: Optional[str]) -> Optional[str]:
-        if v is None:
-            return v
-        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", v):
-            raise ValueError("Invalid email address")
-        return v
+        return normalize_email(v)
 
 
 class UserResponse(BaseModel):
@@ -93,3 +101,37 @@ class ApiKeyUpdate(BaseModel):
 
     name: Optional[str] = Field(default=None, min_length=1, max_length=128)
     rate_limit_per_minute: Optional[int] = Field(default=None, ge=0)
+
+
+class AdminUserResponse(BaseModel):
+    id: int
+    username: str
+    email: Optional[str] = None
+    full_name: Optional[str] = None
+    is_admin: bool
+    disabled: bool
+    google_sub_set: bool
+    created_at: Optional[datetime] = None
+
+
+class AdminUserList(BaseModel):
+    items: list[AdminUserResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class AdminUserUpdate(BaseModel):
+    """Fields an admin may change. Omitted fields are left unchanged; "email": null clears it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: Optional[str] = Field(default=None, max_length=254)
+    full_name: Optional[str] = Field(default=None, max_length=256)
+    disabled: Optional[bool] = None
+    clear_google_sub: bool = False
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: Optional[str]) -> Optional[str]:
+        return normalize_email(v)
