@@ -112,6 +112,8 @@ class AdminUserResponse(BaseModel):
     disabled: bool
     google_sub_set: bool
     created_at: Optional[datetime] = None
+    # null = not attempted; false = WorkOS failed, retry with DELETE /v1/auth/users/{id}/mcp-grants
+    mcp_grants_revoked: Optional[bool] = None
 
 
 class AdminUserList(BaseModel):
@@ -135,3 +137,10 @@ class AdminUserUpdate(BaseModel):
     @classmethod
     def _email(cls, v: Optional[str]) -> Optional[str]:
         return normalize_email(v)
+
+
+class McpGrant(BaseModel):
+    application_id: str
+    name: Optional[str] = None
+    oauth_resource: Optional[str] = None
+    granted_scopes: list[str] = []

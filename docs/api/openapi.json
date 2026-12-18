@@ -3,7 +3,7 @@
   "info": {
     "title": "CA Biositing API",
     "description": "REST API for CA Biositing bioeconomy data",
-    "version": "2026.4.7.dev142"
+    "version": "2026.4.7.dev150"
   },
   "paths": {
     "/hello": {
@@ -581,6 +581,102 @@
                 "schema": {
                   "$ref": "#/components/schemas/AdminUserResponse"
                 }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/auth/users/{user_id}/mcp-grants": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "List Mcp Grants",
+        "description": "MCP client applications the user has authorized in AuthKit. Admin JWT only.",
+        "operationId": "list_mcp_grants_v1_auth_users__user_id__mcp_grants_get",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/McpGrant"
+                  },
+                  "title": "Response List Mcp Grants V1 Auth Users  User Id  Mcp Grants Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Revoke Mcp Grants",
+        "description": "Revoke every MCP authorization. Access tokens already issued stay valid until they\nexpire (at most 5 minutes); disabling the user blocks them immediately.",
+        "operationId": "revoke_mcp_grants_v1_auth_users__user_id__mcp_grants_delete",
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
               }
             }
           },
@@ -4462,6 +4558,17 @@
               }
             ],
             "title": "Created At"
+          },
+          "mcp_grants_revoked": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Grants Revoked"
           }
         },
         "type": "object",
@@ -6034,6 +6141,49 @@
         ],
         "title": "InfrastructureListResponse",
         "description": "Bounded paginated list of California infrastructure facilities/segments."
+      },
+      "McpGrant": {
+        "properties": {
+          "application_id": {
+            "type": "string",
+            "title": "Application Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "oauth_resource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Oauth Resource"
+          },
+          "granted_scopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Granted Scopes",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "application_id"
+        ],
+        "title": "McpGrant"
       },
       "ProximityPairItem": {
         "properties": {
