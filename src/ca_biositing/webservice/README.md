@@ -53,6 +53,84 @@ The token is time-limited. When it expires, call `/v1/auth/token` again to get a
 new one. No session state is stored server-side — each request is validated by
 verifying the token signature.
 
+### Token types
+
+- **API access tokens** from `/v1/auth/token` and `/v1/auth/refresh` carry
+  `token_use: "api"`. Tokens without it are rejected.
+- **Portal tokens** (`biocirv_portal_token`) carry `token_use: "biocirv_portal"`
+  and are signed with a separate key, `PORTAL_JWT_SECRET_KEY`. Neither kind of
+  token is accepted in place of the other.
+- Deploying this change invalidates every token issued before it, so all API and
+  portal users have to sign in again once.
+
+Error responses never include exception text. A 500 returns
+`{"detail": "Internal server error", "ref": "<id>"}`; the `ref` matches the
+server log entry. `/health` reports `"database": "unavailable"` without the
+underlying error.
+
+### Admin user management
+
+All of these require an **admin JWT**; API keys are refused.
+
+| Method and path                         | Purpose                                                                                       |
+| --------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `GET /v1/auth/users`                    | List users (`limit`, `offset`, `email_missing`, `email_duplicate`). No hashes are returned.   |
+| `PATCH /v1/auth/users/{id}`             | Change `email`, `full_name`, `disabled`, or set `clear_google_sub`. Each change is audited.   |
+| `GET /v1/auth/users/{id}/mcp-grants`    | List the MCP client applications the user has authorized (404 while MCP is disabled).         |
+| `DELETE /v1/auth/users/{id}/mcp-grants` | Revoke all of the user's MCP authorizations (404 while MCP is disabled; 503 if WorkOS fails). |
+
+Emails are trimmed and lowercased, and must be unique. Changing a user's email
+also clears their Google link, so their next MCP sign-in links again. Admins
+cannot disable themselves. Every change writes a row to `auth.api_user_audit`.
+
+When MCP is enabled, a `PATCH` that disables a user or changes their email also
+revokes their MCP authorizations, and the response field `mcp_grants_revoked`
+reports the result: `null` when nothing was attempted, `true` on success, and
+`false` when WorkOS failed. The user change is kept either way; retry with
+`DELETE /v1/auth/users/{id}/mcp-grants`.
+
+### MCP server (preview, off by default)
+
+With `MCP_ENABLED=true` the webservice serves a
+[Model Context Protocol](https://modelcontextprotocol.io/) endpoint at `/mcp`
+(streamable HTTP, stateless, JSON responses) and its protected-resource metadata
+at `/.well-known/oauth-protected-resource/mcp`. With it off, both paths and the
+`/mcp/login` pages return 404. The only tool so far is `list_geoids`, which is
+read-only.
+
+`/mcp` accepts three kinds of bearer token:
+
+1. **AuthKit access tokens** from MCP clients that sign in through WorkOS
+   AuthKit. AuthKit sends the browser to `/mcp/login`, which signs the user in
+   with Google and links the Google account to the `ApiUser` with the same email
+   (exactly one, enabled, not linked to another Google account).
+2. **API access tokens** from `/v1/auth/token`.
+3. **API keys**.
+
+Every call reloads the user, so disabling a user blocks them at once. Revoking
+grants stops new AuthKit tokens; tokens already issued expire within 5 minutes.
+Tools run on the read-only `biocirv_mcp_ro` database role with a 10-second
+statement timeout, and each user is limited to `MCP_RATE_LIMIT_PER_MINUTE`
+(default 60) tool calls per minute.
+
+Run it locally against the Docker database:
+
+```bash
+pixi run start-services && pixi run migrate
+pixi run db-mcp-roles-local --yes   # dev passwords for the MCP roles
+MCP_ENABLED=true \
+MCP_DB_URL=postgresql://biocirv_mcp_ro:biocirv_mcp_ro_dev@localhost:5432/biocirv_db \
+  pixi run start-webservice
+```
+
+Then connect [MCP Inspector](https://github.com/modelcontextprotocol/inspector)
+(`npx @modelcontextprotocol/inspector`) to `http://localhost:8000/mcp` with
+transport "Streamable HTTP" and the header `Authorization: Bearer <token>`,
+using a token from `/v1/auth/token` or an API key.
+
+`DEV_MODE=true` serves the tools without authentication. The boot guard allows
+it only with `DEPLOYMENT_ENV=local` and a loopback `SERVER_BIND_HOST`.
+
 ## BioCirV Portal Authentication, Dashboard Serving & Two-Stage QC API
 
 In addition to the public feedstock endpoints, the webservice hosts the internal
