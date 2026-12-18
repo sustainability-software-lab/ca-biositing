@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 
 from urllib.parse import quote
 
@@ -61,6 +62,15 @@ app.add_middleware(
 
 
 # Exception handlers
+def _internal_error(request: Request, message: str) -> JSONResponse:
+    ref = uuid.uuid4().hex
+    logger.exception("%s on %s (ref=%s)", message, request.url.path, ref)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Internal server error", "ref": ref},
+    )
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(
     request: Request, exc: RequestValidationError
@@ -104,17 +114,14 @@ async def db_operational_error_handler(
             content={"detail": "Database is temporarily busy. Please retry."},
             headers={"Retry-After": "2"},
         )
-    logger.exception("Database operational error on %s", request.url.path)
     path = request.url.path
     if path == "/v1/geospatial" or path.startswith("/v1/geospatial/"):
+        logger.exception("Database operational error on %s", path)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={"detail": "Internal server error"},
         )
-    return JSONResponse(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={"detail": "Internal server error", "error": str(exc)},
-    )
+    return _internal_error(request, "Database operational error")
 
 
 @app.exception_handler(SQLAlchemyTimeoutError)
@@ -141,20 +148,14 @@ async def general_exception_handler(request: Request, exc: Exception) -> JSONRes
     Returns:
         JSONResponse with error message
     """
-    logger.exception("Unhandled exception on %s", request.url.path)
     path = request.url.path
     if path == "/v1/geospatial" or path.startswith("/v1/geospatial/"):
+        logger.exception("Unhandled exception on %s", path)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={"detail": "Internal server error"},
         )
-    return JSONResponse(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={
-            "detail": "Internal server error",
-            "error": str(exc),
-        },
-    )
+    return _internal_error(request, "Unhandled exception")
 
 
 # Root endpoint
@@ -186,9 +187,10 @@ def health_check() -> JSONResponse:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return JSONResponse(content={"status": "healthy", "database": "connected"})
-    except Exception as e:
+    except Exception:
+        logger.exception("Health check database probe failed")
         return JSONResponse(
-            content={"status": "unhealthy", "database": str(e)},
+            content={"status": "unhealthy", "database": "unavailable"},
             status_code=503,
         )
 
