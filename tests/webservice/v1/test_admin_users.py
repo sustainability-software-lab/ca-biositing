@@ -120,3 +120,29 @@ def test_patch_email_null_clears_it(auth_client, admin_token, auth_engine):
     uid = _add(auth_engine, "clr", "c@example.org")
     resp = auth_client.patch(f"/v1/auth/users/{uid}", json={"email": None}, headers=_h(admin_token))
     assert resp.status_code == 200 and resp.json()["email"] is None
+
+
+def test_patch_non_string_email_is_422(auth_client, admin_token, auth_engine):
+    uid = _add(auth_engine, "typed", "t@example.org")
+    for bad in (123, [], {}, True):
+        resp = auth_client.patch(f"/v1/auth/users/{uid}", json={"email": bad}, headers=_h(admin_token))
+        assert resp.status_code == 422, (bad, resp.text)
+
+
+def test_update_audits_value_actually_overwritten(auth_engine, admin_user):
+    from ca_biositing.webservice.services import user_admin
+
+    uid = _add(auth_engine, "racer", "original@example.org")
+    with Session(auth_engine) as stale:
+        user = stale.get(ApiUser, uid)
+        actor = stale.get(ApiUser, admin_user.id)
+        with Session(auth_engine) as other:
+            user_admin.update_user(other, other.get(ApiUser, admin_user.id), other.get(ApiUser, uid),
+                                   {"email": "first@example.org"})
+        user_admin.update_user(stale, actor, user, {"email": "second@example.org"})
+    with Session(auth_engine) as s:
+        rows = s.exec(select(ApiUserAudit).where(ApiUserAudit.target_id == uid).order_by(ApiUserAudit.id)).all()
+    assert [(r.old_value, r.new_value) for r in rows] == [
+        ("original@example.org", "first@example.org"),
+        ("first@example.org", "second@example.org"),
+    ]

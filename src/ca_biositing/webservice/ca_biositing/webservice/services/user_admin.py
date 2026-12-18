@@ -59,6 +59,8 @@ def _audit(session, actor_id, target_id, field, old, new):
 
 def update_user(session: Session, actor: ApiUser, user: ApiUser, changes: dict) -> UserChange:
     """Apply `changes` (keys from AdminUserUpdate.model_fields_set) and commit."""
+    # Lock and reload so the audit's old values are the ones actually overwritten.
+    session.refresh(user, with_for_update=True)
     email_changed = disabled_now = False
     if "email" in changes and changes["email"] != user.email:
         new_email: Optional[str] = changes["email"]

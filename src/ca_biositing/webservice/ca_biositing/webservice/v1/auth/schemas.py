@@ -37,7 +37,7 @@ class UserCreate(BaseModel):
     full_name: Optional[str] = None
     is_admin: bool = False
 
-    @field_validator("email", mode="before")
+    @field_validator("email")
     @classmethod
     def validate_email(cls, v: Optional[str]) -> Optional[str]:
         return normalize_email(v)
@@ -131,7 +131,7 @@ class AdminUserUpdate(BaseModel):
     disabled: Optional[bool] = None
     clear_google_sub: bool = False
 
-    @field_validator("email", mode="before")
+    @field_validator("email")
     @classmethod
     def _email(cls, v: Optional[str]) -> Optional[str]:
         return normalize_email(v)
