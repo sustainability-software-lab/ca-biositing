@@ -62,3 +62,10 @@ def test_audit_row_round_trips(engine):
 def test_audit_table_lives_in_auth_schema():
     assert ApiUserAudit.__table__.schema == "auth"
     assert ApiUser.__table__.c.google_sub.unique
+
+
+def test_mcp_rate_window_keyed_by_user():
+    from ca_biositing.datamodels.models import McpRateWindow
+
+    assert McpRateWindow.__table__.schema == "auth"
+    assert [c.name for c in McpRateWindow.__table__.primary_key.columns] == ["api_user_id"]

@@ -2,7 +2,7 @@
 from .base import BaseEntity, LookupBase, Aim1RecordBase, Aim2RecordBase
 
 # Auth
-from .auth import ApiKey, ApiUser, ApiUserAudit
+from .auth import ApiKey, ApiUser, ApiUserAudit, McpRateWindow
 
 # Aim1 Records
 from .aim1_records import CalorimetryRecord, CompositionalRecord, FtnirRecord, IcpRecord, ProximateRecord, RgbRecord, UltimateRecord, XrdRecord, XrfRecord
