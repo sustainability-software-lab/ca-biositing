@@ -479,10 +479,13 @@ For each environment (staging, then production), after the PR 0.5 steps above:
    `npx workos integrate`: it writes credentials to `.env.local` and generates
    framework code we don't use. In the WorkOS dashboard:
    - **Connect → Configuration:** enable **Client ID Metadata Document (CIMD)**
-     and **Dynamic Client Registration (DCR)**. Set the **Login URI** to
-     `https://<mcp host>/mcp/login`. There is one Login URI per WorkOS
-     environment, which is why staging and production need separate
-     environments.
+     and **Dynamic Client Registration (DCR)**.
+   - **Connect → Configuration → Standalone:** set the **External sign-in URI**
+     (called the "Login URI" in the WorkOS Standalone Connect docs) to
+     `https://<mcp host>/mcp/login`. There is one per WorkOS environment, which
+     is why staging and production need separate environments. The page does not
+     exist until MCP PR 1 deploys; that is fine, because nothing sends users
+     there while `MCP_ENABLED=false`.
    - **Resource Indicators:** add `https://<mcp host>/mcp` and **Set as
      default**, so clients that omit `resource` still get
      `aud = https://<mcp host>/mcp`. Do not add wildcard indicators.
