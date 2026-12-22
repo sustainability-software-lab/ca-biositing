@@ -95,8 +95,17 @@ With `MCP_ENABLED=true` the webservice serves a
 [Model Context Protocol](https://modelcontextprotocol.io/) endpoint at `/mcp`
 (streamable HTTP, stateless, JSON responses) and its protected-resource metadata
 at `/.well-known/oauth-protected-resource/mcp`. With it off, both paths and the
-`/mcp/login` pages return 404. The only tool so far is `list_geoids`, which is
-read-only.
+`/mcp/login` pages return 404. All tools are read-only. The feedstock tools
+mirror `/v1/feedstocks/availability` and `/v1/feedstocks/analysis`:
+
+| Tool                                                                          | Returns                                                        |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `list_geoids`, `list_availability_resources`                                  | Valid `geoid` and `resource` values for availability           |
+| `get_feedstock_availability`                                                  | Seasonal window (`from_month`–`to_month`) for a resource/geoid |
+| `list_analysis_resources`, `list_analysis_geoids`, `list_analysis_parameters` | Valid arguments for the analysis tools                         |
+| `get_feedstock_analysis`, `list_feedstock_analysis`                           | One or all lab analysis values for a resource/geoid            |
+
+List tools take a `limit` and return `truncated: true` when more values exist.
 
 `/mcp` accepts three kinds of bearer token:
 
