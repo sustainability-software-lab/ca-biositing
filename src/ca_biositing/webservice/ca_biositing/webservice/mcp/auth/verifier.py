@@ -92,7 +92,7 @@ class McpTokenVerifier:
         except jwt.PyJWKClientError:
             return None
         typ = jwt.get_unverified_header(token).get("typ")
-        if typ is not None and typ.lower() not in _AT_JWT_TYPES:
+        if typ is not None and (not isinstance(typ, str) or typ.lower() not in _AT_JWT_TYPES):
             return None
         try:
             claims = jwt.decode(

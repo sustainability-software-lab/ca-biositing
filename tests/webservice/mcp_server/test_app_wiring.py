@@ -98,6 +98,27 @@ def test_verifier_outage_returns_503_with_ref(mcp_on, monkeypatch):
     assert r.json()["error"] == "temporarily_unavailable" and len(r.json()["ref"]) == 32
 
 
+def test_authkit_token_with_non_string_typ_is_401(mcp_on, monkeypatch):
+    import time
+    from types import SimpleNamespace
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    monkeypatch.setattr(jwt.PyJWKClient, "get_signing_key_from_jwt",
+                        lambda self, token: SimpleNamespace(key=key.public_key()))
+    token = jwt.encode({"iss": "https://biocirv.authkit.app", "sub": "1", "aud": RESOURCE,
+                        "exp": int(time.time()) + 60}, key, algorithm="RS256", headers={"kid": "k1", "typ": 123})
+
+    async def probe(hc):
+        return await hc.post("/mcp", json={}, headers={"Authorization": f"Bearer {token}"})
+
+    r = _run(probe)
+    assert r.status_code == 401
+    assert r.json()["error"] == "invalid_token"
+
+
 def test_host_and_origin_checks(mcp_on):
     async def probe(hc):
         auth = {"Authorization": f"Bearer {mcp_on}"}
