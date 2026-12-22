@@ -448,7 +448,7 @@ For each environment (staging, then production):
 ### MCP WorkOS AuthKit (PR 0.6)
 
 WorkOS AuthKit is the OAuth authorization server for `/mcp`. It was chosen in
-[the AuthKit proposal](../docs/superpowers/specs/2026-12-10-mcp-auth-workos-proposal.md),
+[the AuthKit proposal](https://github.com/sustainability-software-lab/ca-biositing/blob/main/docs/superpowers/specs/2026-12-10-mcp-auth-workos-proposal.md),
 option B: Standalone Connect, with our Google login and `ApiUser` as the only
 user list. PR 0.6 (#642) only provisions the infrastructure. No application code
 reads these settings yet, and `MCP_ENABLED` stays `false`.
@@ -463,8 +463,8 @@ reads these settings yet, and `MCP_ENABLED` stays `false`.
 > can complete a pending login as any `ApiUser` and get MCP tokens for them
 > (proposal §3). Only the webservice mounts it. Never mount it on a job, and
 > never paste it into a terminal that records history. Until #619 lands, every
-> service account in the project can read every secret, so fix #619 before
-> setting `MCP_ENABLED=true`.
+> service account in the project can read every secret, so #619 needs to land
+> before `MCP_ENABLED=true` is set.
 
 Like `MCP_GOOGLE_OAUTH_CONFIGURED`, `WORKOS_CONFIGURED` is read from the
 per-stack repository variable `WORKOS_CONFIGURED_STAGING` /
@@ -518,12 +518,18 @@ For each environment (staging, then production), after the PR 0.5 steps above:
 
    ```bash
    gcloud run services describe biocirv-<env>-webservice --region=us-west1 \
+     --format='value(spec.template.spec.volumes[].name)' | tr ';' '\n' | grep workos
+   gcloud run services describe biocirv-<env>-webservice --region=us-west1 \
      --format='yaml(spec.template.spec.containers[0].env)' | grep -A1 -E 'AUTHKIT_DOMAIN|MCP_ISSUER_URL'
    curl -s https://<slug>.authkit.app/.well-known/oauth-authorization-server | jq .issuer
    ```
 
-   The issuer from AuthKit's metadata must equal `MCP_ISSUER_URL` exactly.
-   Confirm that the new revision is healthy (`GET /health` returns 200).
+   The first command must list both `workos-api-key` and `workos-client-id`. If
+   it lists nothing, the deploy did not see `WORKOS_CONFIGURED_<ENV>=true`
+   (unset or misspelled variables count as false), so check the variable name
+   and redeploy. The issuer from AuthKit's metadata must equal `MCP_ISSUER_URL`
+   exactly. Confirm that the new revision is healthy (`GET /health` returns
+   200).
 
 **Rotating the WorkOS API key.**
 

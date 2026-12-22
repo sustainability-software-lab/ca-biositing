@@ -105,14 +105,12 @@ WORKOS_CONFIGURED = os.environ.get("WORKOS_CONFIGURED", "").lower() == "true"
 def validate_authkit_domain(domain: str) -> str:
     """Return domain if it is a bare https origin; it is compared exactly as the OAuth issuer."""
     parsed = urlsplit(domain)
+    # Exact round-trip so stray "?", "#", whitespace, ports or uppercase can't slip
+    # through: urlsplit silently drops an empty query or fragment.
     if (
         parsed.scheme != "https"
         or not parsed.hostname
-        or parsed.path
-        or parsed.query
-        or parsed.fragment
-        or parsed.username
-        or parsed.password
+        or domain != f"https://{parsed.hostname}"
     ):
         raise ValueError(
             f"AUTHKIT_DOMAIN must be a bare https origin such as "

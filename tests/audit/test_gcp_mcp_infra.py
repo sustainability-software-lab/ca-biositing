@@ -188,8 +188,8 @@ def _create_cloud_run(
         else:
             monkeypatch.setenv(var, value)
     recorder, secrets = _create_secrets(monkeypatch, deploy_env)
-    if authkit_domain is not None:
-        monkeypatch.setattr(sys.modules["config"], "AUTHKIT_DOMAIN", authkit_domain)
+    # Pin the domain so tests don't depend on what AUTHKIT_DOMAINS records.
+    monkeypatch.setattr(sys.modules["config"], "AUTHKIT_DOMAIN", authkit_domain)
     _install_cloud_run_mocks(recorder)
     monkeypatch.delitem(sys.modules, "cloud_run", raising=False)
     cloud_run = importlib.import_module("cloud_run")
@@ -451,7 +451,7 @@ def test_webservice_mounts_workos_secrets_only_when_configured(
 
 
 @pytest.mark.parametrize("deploy_env", ["staging", "production"])
-def test_workos_secrets_not_mounted_on_jobs(
+def test_workos_secrets_mounted_only_on_webservice(
     monkeypatch: pytest.MonkeyPatch, deploy_env: str
 ) -> None:
     """Only the webservice ever mounts the WorkOS secrets (proposal §3)."""
@@ -459,12 +459,24 @@ def test_workos_secrets_not_mounted_on_jobs(
         monkeypatch, deploy_env, workos_configured="true"
     )
 
-    for job in recorder.by_kind("CloudRunJob"):
-        volumes = job["template"].template.volumes or []
-        names = {
-            str(v.secret.secret) for v in volumes if getattr(v, "secret", None)
+    def _workos_mounts(template: Any) -> set[str]:
+        return {
+            str(v.secret.secret)
+            for v in (template.volumes or [])
+            if getattr(v, "secret", None) and "workos" in str(v.secret.secret)
         }
-        assert not any("workos" in n for n in names), job["resource_name"]
+
+    services = recorder.by_kind("CloudRunService")
+    jobs = recorder.by_kind("CloudRunJob")
+    assert len(services) > 1 and jobs
+    for svc in services:
+        mounts = _workos_mounts(svc["template"])
+        if svc["resource_name"] == "webservice":
+            assert len(mounts) == 2
+        else:
+            assert not mounts, svc["resource_name"]
+    for job in jobs:
+        assert not _workos_mounts(job["template"].template), job["resource_name"]
 
 
 @pytest.mark.parametrize(
@@ -504,6 +516,9 @@ def test_authkit_domain_sets_env_and_issuer(monkeypatch: pytest.MonkeyPatch) -> 
         "https://biocirv.authkit.app/",
         "https://biocirv.authkit.app/path",
         "biocirv.authkit.app",
+        "https://biocirv.authkit.app?",
+        "https://biocirv.authkit.app#",
+        " https://biocirv.authkit.app",
     ],
 )
 def test_authkit_domain_must_be_bare_https_origin(
