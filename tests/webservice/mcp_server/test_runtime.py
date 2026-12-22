@@ -194,6 +194,6 @@ def test_registry_rejects_duplicates_and_filters_tiers():
 def test_default_registry_guard():
     """Every registered tool follows the contract (spec §4, §7 guard test)."""
     specs = default_registry().specs({"public", "authenticated", "kb"})
-    assert [s.name for s in specs] == ["list_geoids"]
+    assert {s.name for s in specs} >= {"list_geoids", "get_feedstock_availability", "get_feedstock_analysis"}
     for s in specs:
         assert s.tier == "authenticated" and "data:read" in s.scopes
