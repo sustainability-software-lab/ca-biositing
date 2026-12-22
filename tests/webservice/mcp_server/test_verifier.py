@@ -79,6 +79,11 @@ def test_authkit_token_rejections(verifier, make_user, kwargs):
     assert _verify(verifier, _authkit_token(make_user().id, **kwargs)) is None
 
 
+@pytest.mark.parametrize("typ", [123, ["at+jwt"], {"a": 1}, True])
+def test_authkit_non_string_typ_rejected(verifier, make_user, typ):
+    assert _verify(verifier, _authkit_token(make_user().id, typ=typ)) is None
+
+
 def test_authkit_non_integer_sub_rejected(verifier):
     assert _verify(verifier, _authkit_token("user_01ABC")) is None
 
