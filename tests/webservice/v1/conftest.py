@@ -6,9 +6,11 @@ test data, and test client configuration.
 
 from __future__ import annotations
 
+import statistics
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from ca_biositing.datamodels.database import get_session
@@ -19,6 +21,7 @@ from ca_biositing.datamodels.models import (
     CalorimetryRecord,
     CompositionalRecord,
     DimensionType,
+    Experiment,
     FermentationRecord,
     FieldSample,
     IcpRecord,
@@ -60,6 +63,23 @@ def engine_fixture():
         poolclass=None,  # Disable connection pooling for in-memory DB
     )
 
+    # SQLite lacks PostgreSQL's stddev() aggregate used by analysis_data_view's
+    # replicate RSD filter; register a sample-stddev equivalent (NULL for n < 2).
+    class _SampleStddev:
+        def __init__(self):
+            self.values = []
+
+        def step(self, value):
+            if value is not None:
+                self.values.append(value)
+
+        def finalize(self):
+            return statistics.stdev(self.values) if len(self.values) > 1 else None
+
+    @event.listens_for(engine, "connect")
+    def _register_sqlite_functions(dbapi_connection, connection_record):
+        dbapi_connection.create_aggregate("stddev", 1, _SampleStddev)
+
     # Manually create only the tables we need (avoiding Polygon with md5())
     with engine.begin() as connection:
         Unit.__table__.create(connection, checkfirst=True)
@@ -87,6 +107,7 @@ def engine_fixture():
         XrdRecord.__table__.create(connection, checkfirst=True)
         FermentationRecord.__table__.create(connection, checkfirst=True)
         PretreatmentRecord.__table__.create(connection, checkfirst=True)
+        Experiment.__table__.create(connection, checkfirst=True)
         ResourceAvailability.__table__.create(connection, checkfirst=True)
 
     return engine

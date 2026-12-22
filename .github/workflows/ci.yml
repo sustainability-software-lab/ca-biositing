@@ -79,22 +79,8 @@ jobs:
           pixi run pytest tests/audit tests/test_dev_mcp_roles.py tests/test_create_admin.py tests/test_db_reset.py
 
       - name: Test tests/webservice and tests/datamodels
-        # The deselected tests fail on SQLite (no "experiment" table): #648.
         run: |
-          pixi run pytest tests/webservice tests/datamodels -q \
-            --deselect tests/webservice/v1/test_analysis.py::TestGetAnalysisByResource::test_get_analysis_success \
-            --deselect tests/webservice/v1/test_analysis.py::TestGetAnalysisByResource::test_get_analysis_ultimate_type \
-            --deselect tests/webservice/v1/test_analysis.py::TestGetAnalysisByResource::test_get_analysis_compositional_type \
-            --deselect tests/webservice/v1/test_analysis.py::TestGetAnalysisByResource::test_get_analysis_parameter_not_found \
-            --deselect tests/webservice/v1/test_analysis.py::TestGetAnalysisByResource::test_get_analysis_geoid_not_found \
-            --deselect tests/webservice/v1/test_analysis.py::TestGetAnalysisByResource::test_get_analysis_wrong_geoid_for_resource \
-            --deselect tests/webservice/v1/test_analysis.py::TestListAnalysisByResource::test_list_analysis_success \
-            --deselect tests/webservice/v1/test_analysis.py::TestListAnalysisByResource::test_list_analysis_structure \
-            --deselect tests/webservice/v1/test_analysis.py::TestListAnalysisByResource::test_list_analysis_no_data \
-            --deselect tests/webservice/v1/test_analysis.py::TestListAnalysisByResource::test_list_analysis_compositional_only \
-            --deselect tests/webservice/v1/test_analysis.py::TestAnalysisDiscovery::test_discovery_resources \
-            --deselect tests/webservice/v1/test_analysis.py::TestAnalysisDiscovery::test_discovery_geoids \
-            --deselect tests/webservice/v1/test_analysis.py::TestAnalysisDiscovery::test_discovery_parameters
+          pixi run pytest tests/webservice tests/datamodels -q
 
       - name: Upload coverage report
         uses: codecov/codecov-action@v7.1.1
