@@ -40,8 +40,10 @@ def _consume(rt: ToolRuntime, api_user_id: int) -> Optional[int]:
 
 
 def _is_query_cancel(exc: BaseException) -> bool:
+    """statement_timeout (57014) or lock_timeout (55P03)."""
     orig = getattr(exc, "orig", None)
-    return getattr(orig, "sqlstate", None) == "57014" or "QueryCanceled" in type(orig).__name__
+    return (getattr(orig, "sqlstate", None) in ("57014", "55P03")
+            or type(orig).__name__ in ("QueryCanceled", "LockNotAvailable"))
 
 
 def make_tool(spec: ToolSpec, rt: ToolRuntime):
@@ -69,12 +71,14 @@ def make_tool(spec: ToolSpec, rt: ToolRuntime):
             if not set(spec.scopes) <= principal.scopes:
                 outcome = "forbidden"
                 raise ToolError("insufficient scope")
-            if principal.kind != "dev":
-                retry = await anyio.to_thread.run_sync(_consume, rt, principal.api_user_id)
-                if retry is not None:
-                    outcome = "rate_limited"
-                    raise ToolError(f"rate limit exceeded; retry after {retry} s")
+            # The deadline covers the rate-limit check as well as the handler.
             with anyio.fail_after(rt.deadline_seconds):
+                if principal.kind != "dev":
+                    retry = await anyio.to_thread.run_sync(
+                        _consume, rt, principal.api_user_id, abandon_on_cancel=True)
+                    if retry is not None:
+                        outcome = "rate_limited"
+                        raise ToolError(f"rate limit exceeded; retry after {retry} s")
                 result = await anyio.to_thread.run_sync(run_handler, kwargs, abandon_on_cancel=True)
             if not isinstance(result, spec.output_model):
                 raise TypeError(f"{spec.name} returned {type(result).__name__}")
