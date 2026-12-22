@@ -21,6 +21,7 @@ from ca_biositing.webservice.services.portal_auth import (
     PORTAL_COOKIE_NAME,
     PortalUser,
     create_portal_token,
+    decode_portal_token,
 )
 import ca_biositing.webservice.services.portal_auth as portal_auth_module
 
@@ -531,3 +532,34 @@ def test_get_optional_portal_user_ignores_x_auth_request_headers(
         }
     )
     assert portal_auth_module.get_optional_portal_user(request) is None
+
+
+def test_portal_token_signed_with_portal_key_not_api_key():
+    import jwt as pyjwt
+
+    token = create_portal_token(PortalUser(email="scientist@lbl.gov", role="analyst"))
+    pyjwt.decode(token, config.portal_jwt_secret_key, algorithms=[config.jwt_algorithm])
+    with pytest.raises(pyjwt.InvalidSignatureError):
+        pyjwt.decode(token, config.jwt_secret_key, algorithms=[config.jwt_algorithm])
+
+
+def test_decode_portal_token_rejects_api_jwt():
+    from ca_biositing.webservice.services.auth_service import create_access_token
+
+    api = create_access_token({"sub": "scientist@lbl.gov"}, config.jwt_secret_key, config.jwt_algorithm)
+    assert decode_portal_token(api) is None
+
+
+def test_decode_portal_token_requires_portal_token_use():
+    from datetime import datetime, timedelta, timezone
+
+    import jwt as pyjwt
+
+    payload = {
+        "sub": "scientist@lbl.gov",
+        "email": "scientist@lbl.gov",
+        "role": "analyst",
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+    }
+    token = pyjwt.encode(payload, config.portal_jwt_secret_key, algorithm=config.jwt_algorithm)
+    assert decode_portal_token(token) is None

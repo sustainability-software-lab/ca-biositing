@@ -47,7 +47,8 @@ repos:
         name: Disallow improper capitalization
         language: pygrep
         entry: Github
-        exclude: .pre-commit-config.yaml
+        # openapi.json is generated; its summaries come from function names.
+        exclude: ^(\.pre-commit-config\.yaml|docs/api/openapi\.json)$
       - id: forbid-generated-artifacts
         name: Forbid generated HTML/JSON/MD artifacts in git
         entry: python3 scripts/check_no_generated_artifacts.py
