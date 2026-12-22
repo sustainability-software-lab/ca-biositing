@@ -111,6 +111,19 @@ def test_deadline_maps_to_timeout_message(runtime):
         _call(make_tool(_spec(slow), runtime), _token())
 
 
+def test_deadline_covers_rate_limit_check(runtime, monkeypatch):
+    import ca_biositing.webservice.mcp.runtime as rt_mod
+
+    def slow_consume(rt, api_user_id):
+        time.sleep(2)
+
+    monkeypatch.setattr(rt_mod, "_consume", slow_consume)
+    started = time.monotonic()
+    with pytest.raises(ToolError, match="timed out"):
+        _call(make_tool(_spec(lambda session: Out(value=1)), runtime), _token())
+    assert time.monotonic() - started < 1.5
+
+
 def test_client_errors_pass_detail(runtime):
     def handler(session) -> Out:
         raise HTTPException(status_code=404, detail="unknown geoid; call list_geoids")
