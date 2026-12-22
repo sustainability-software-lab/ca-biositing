@@ -57,7 +57,9 @@ jobs:
       - name: Preview infrastructure changes
         env:
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
-          MCP_GOOGLE_OAUTH_CONFIGURED: ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED }}
+          MCP_GOOGLE_OAUTH_CONFIGURED:
+            ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED_STAGING }}
+          WORKOS_CONFIGURED: ${{ vars.WORKOS_CONFIGURED_STAGING }}
         run: pixi run -e deployment cloud-plan-direct
 
   # --- Deploy (runs after docker-build completes on main / workflow_dispatch) ---
@@ -127,7 +129,9 @@ jobs:
         env:
           IMAGE_TAG: ${{ needs.image-tag.outputs.image_tag }}
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
-          MCP_GOOGLE_OAUTH_CONFIGURED: ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED }}
+          MCP_GOOGLE_OAUTH_CONFIGURED:
+            ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED_STAGING }}
+          WORKOS_CONFIGURED: ${{ vars.WORKOS_CONFIGURED_STAGING }}
         run: pixi run -e deployment cloud-deploy-infra-direct
 
   run-migrations:
@@ -190,7 +194,9 @@ jobs:
         env:
           IMAGE_TAG: ${{ needs.image-tag.outputs.image_tag }}
           ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
-          MCP_GOOGLE_OAUTH_CONFIGURED: ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED }}
+          MCP_GOOGLE_OAUTH_CONFIGURED:
+            ${{ vars.MCP_GOOGLE_OAUTH_CONFIGURED_STAGING }}
+          WORKOS_CONFIGURED: ${{ vars.WORKOS_CONFIGURED_STAGING }}
         run: pixi run -e deployment cloud-deploy-direct
 
       - name: Force new Cloud Run revisions

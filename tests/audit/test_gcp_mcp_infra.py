@@ -175,13 +175,21 @@ def _create_cloud_run(
     deploy_env: str,
     admin_email: str = "admin@example.org",
     google_oauth_configured: str | None = None,
+    workos_configured: str | None = None,
+    authkit_domain: str | None = None,
 ) -> tuple[ResourceRecorder, object, object]:
     monkeypatch.setenv("ADMIN_EMAIL", admin_email)
-    if google_oauth_configured is None:
-        monkeypatch.delenv("MCP_GOOGLE_OAUTH_CONFIGURED", raising=False)
-    else:
-        monkeypatch.setenv("MCP_GOOGLE_OAUTH_CONFIGURED", google_oauth_configured)
+    for var, value in (
+        ("MCP_GOOGLE_OAUTH_CONFIGURED", google_oauth_configured),
+        ("WORKOS_CONFIGURED", workos_configured),
+    ):
+        if value is None:
+            monkeypatch.delenv(var, raising=False)
+        else:
+            monkeypatch.setenv(var, value)
     recorder, secrets = _create_secrets(monkeypatch, deploy_env)
+    # Pin the domain so tests don't depend on what AUTHKIT_DOMAINS records.
+    monkeypatch.setattr(sys.modules["config"], "AUTHKIT_DOMAIN", authkit_domain)
     _install_cloud_run_mocks(recorder)
     monkeypatch.delitem(sys.modules, "cloud_run", raising=False)
     cloud_run = importlib.import_module("cloud_run")
@@ -373,3 +381,160 @@ def test_migration_job_runs_role_checks_after_upgrade(
     roles_check = command.index("&& python scripts/check_mcp_roles.py")
     assert upgrade < url < auth_check < roles_check
     assert ("--production" in command) == (deploy_env == "production")
+
+
+WORKOS_SECRETS = {
+    "biocirv-{env}-workos-api-key",
+    "biocirv-{env}-workos-client-id",
+}
+
+
+@pytest.mark.parametrize("deploy_env", ["staging", "production"])
+def test_workos_secrets_created_without_versions(
+    monkeypatch: pytest.MonkeyPatch, deploy_env: str
+) -> None:
+    """WorkOS API key and client ID secrets exist and are filled in by hand."""
+    recorder, secrets = _create_secrets(monkeypatch, deploy_env)
+
+    expected = {s.format(env=deploy_env) for s in WORKOS_SECRETS}
+    assert expected <= _secret_ids(recorder)
+    assert not expected & _versioned_secret_ids(recorder)
+    assert str(secrets.workos_api_key_secret.secret_id) == (
+        f"biocirv-{deploy_env}-workos-api-key"
+    )
+    assert str(secrets.workos_client_id_secret.secret_id) == (
+        f"biocirv-{deploy_env}-workos-client-id"
+    )
+
+
+@pytest.mark.parametrize("deploy_env", ["staging", "production"])
+def test_dashboards_publisher_not_granted_workos_secrets(
+    monkeypatch: pytest.MonkeyPatch, deploy_env: str
+) -> None:
+    """No per-secret IAM grant targets the WorkOS secrets."""
+    recorder, _ = _create_secrets(monkeypatch, deploy_env)
+
+    targets = {str(m["secret_id"]) for m in recorder.by_kind("SecretIamMember")}
+    assert not any("workos" in t for t in targets)
+
+
+@pytest.mark.parametrize("configured", [None, "", "false", "true", "TRUE"])
+def test_webservice_mounts_workos_secrets_only_when_configured(
+    monkeypatch: pytest.MonkeyPatch, configured: str | None
+) -> None:
+    """Versionless WorkOS secrets are mounted only once WORKOS_CONFIGURED=true."""
+    recorder, _, _ = _create_cloud_run(
+        monkeypatch, "staging", workos_configured=configured
+    )
+
+    template = _webservice(recorder)
+    mounted = {
+        str(v.secret.secret) for v in template.volumes if getattr(v, "secret", None)
+    }
+    workos = {
+        f"projects/biocirv-470318/secrets/{s.format(env='staging')}"
+        for s in WORKOS_SECRETS
+    }
+    command = _webservice_command(recorder)
+    mount_paths = {m.mount_path for m in template.containers[0].volume_mounts}
+    if configured is not None and configured.lower() == "true":
+        assert workos <= mounted
+        assert "export WORKOS_API_KEY=$(cat /secrets/workos-api-key/value)" in command
+        assert (
+            "export WORKOS_CLIENT_ID=$(cat /secrets/workos-client-id/value)" in command
+        )
+        assert {"/secrets/workos-api-key", "/secrets/workos-client-id"} <= mount_paths
+    else:
+        assert not workos & mounted
+        assert "WORKOS_" not in command
+        assert not any("workos" in p for p in mount_paths)
+
+
+@pytest.mark.parametrize("deploy_env", ["staging", "production"])
+def test_workos_secrets_mounted_only_on_webservice(
+    monkeypatch: pytest.MonkeyPatch, deploy_env: str
+) -> None:
+    """Only the webservice ever mounts the WorkOS secrets (proposal §3)."""
+    recorder, _, _ = _create_cloud_run(
+        monkeypatch, deploy_env, workos_configured="true"
+    )
+
+    def _workos_mounts(template: Any) -> set[str]:
+        return {
+            str(v.secret.secret)
+            for v in (template.volumes or [])
+            if getattr(v, "secret", None) and "workos" in str(v.secret.secret)
+        }
+
+    services = recorder.by_kind("CloudRunService")
+    jobs = recorder.by_kind("CloudRunJob")
+    assert len(services) > 1 and jobs
+    for svc in services:
+        mounts = _workos_mounts(svc["template"])
+        if svc["resource_name"] == "webservice":
+            assert len(mounts) == 2
+        else:
+            assert not mounts, svc["resource_name"]
+    for job in jobs:
+        assert not _workos_mounts(job["template"].template), job["resource_name"]
+
+
+@pytest.mark.parametrize(
+    ("deploy_env", "host"),
+    [
+        ("staging", "mcp-staging.calbioscape.org"),
+        ("production", "mcp.calbioscape.org"),
+    ],
+)
+def test_authkit_domain_unset_keeps_issuer_on_mcp_host(
+    monkeypatch: pytest.MonkeyPatch, deploy_env: str, host: str
+) -> None:
+    """Until a stack's AuthKit domain is recorded, no AUTHKIT_DOMAIN env is set."""
+    recorder, _, _ = _create_cloud_run(monkeypatch, deploy_env)
+
+    envs = _webservice_envs(recorder)
+    assert "AUTHKIT_DOMAIN" not in envs
+    assert envs["MCP_ISSUER_URL"] == f"https://{host}"
+
+
+def test_authkit_domain_sets_env_and_issuer(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A recorded AuthKit domain is exported and becomes MCP_ISSUER_URL."""
+    recorder, _, _ = _create_cloud_run(
+        monkeypatch, "staging", authkit_domain="https://biocirv-staging.authkit.app"
+    )
+
+    envs = _webservice_envs(recorder)
+    assert envs["AUTHKIT_DOMAIN"] == "https://biocirv-staging.authkit.app"
+    assert envs["MCP_ISSUER_URL"] == "https://biocirv-staging.authkit.app"
+    assert envs["MCP_RESOURCE_URL"] == "https://mcp-staging.calbioscape.org/mcp"
+
+
+@pytest.mark.parametrize(
+    "domain",
+    [
+        "http://biocirv.authkit.app",
+        "https://biocirv.authkit.app/",
+        "https://biocirv.authkit.app/path",
+        "biocirv.authkit.app",
+        "https://biocirv.authkit.app?",
+        "https://biocirv.authkit.app#",
+        " https://biocirv.authkit.app",
+    ],
+)
+def test_authkit_domain_must_be_bare_https_origin(
+    monkeypatch: pytest.MonkeyPatch, domain: str
+) -> None:
+    """AuthKit domains must be exact https origins: they are compared as issuers."""
+    _install_pulumi_mocks(monkeypatch, deploy_env="staging")
+    with pytest.raises(ValueError, match="AUTHKIT_DOMAIN"):
+        sys.modules["config"].validate_authkit_domain(domain)
+
+
+def test_recorded_authkit_domains_are_valid(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every AuthKit domain recorded in config.py passes validation."""
+    _install_pulumi_mocks(monkeypatch, deploy_env="staging")
+    config = sys.modules["config"]
+    assert set(config.AUTHKIT_DOMAINS) == {"staging", "production"}
+    for domain in config.AUTHKIT_DOMAINS.values():
+        if domain is not None:
+            config.validate_authkit_domain(domain)

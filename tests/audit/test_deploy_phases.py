@@ -103,3 +103,42 @@ def test_workflow_applies_webservice_after_migrations(env: str) -> None:
     assert _step_index(steps, "cloud-deploy-direct") < _step_index(
         steps, "cloud-update-services"
     )
+
+
+PULUMI_TASKS = ("cloud-plan-direct", "cloud-deploy-infra-direct", "cloud-deploy-direct")
+MOUNT_FLAGS = ("MCP_GOOGLE_OAUTH_CONFIGURED", "WORKOS_CONFIGURED")
+
+
+@pytest.mark.parametrize("env", ["staging", "production"])
+def test_preview_and_deploy_read_the_same_per_stack_flags(env: str) -> None:
+    """Preview jobs have no GitHub environment, so mount flags must be repo-level.
+
+    Each Pulumi step (preview and both deploy phases) must read the same
+    stack-specific repository variable, or the preview diff would differ
+    from what the deploy applies.
+    """
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / f"deploy-{env}.yml").read_text()
+    )
+    pulumi_steps = [
+        (name, step)
+        for name, job in workflow["jobs"].items()
+        for step in job.get("steps", [])
+        if any(str(step.get("run", "")).endswith(t) for t in PULUMI_TASKS)
+    ]
+    assert {name for name, _ in pulumi_steps} >= {
+        "preview",
+        "deploy-infrastructure",
+        "update-services",
+    }
+    assert "environment" not in workflow["jobs"]["preview"]
+    for name, step in pulumi_steps:
+        for flag in MOUNT_FLAGS:
+            assert step["env"][flag] == f"${{{{ vars.{flag}_{env.upper()} }}}}", (
+                f"{name}: {flag}"
+            )
+
+
+def test_pulumi_docker_passes_workos_flag() -> None:
+    script = (REPO_ROOT / "scripts" / "pulumi-docker.sh").read_text()
+    assert "-e WORKOS_CONFIGURED \\" in script
