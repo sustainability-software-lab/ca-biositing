@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import logging
+import uuid
 from datetime import timedelta
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.responses import JSONResponse
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
@@ -14,6 +16,8 @@ from sqlmodel import select
 from ca_biositing.datamodels.models import ApiKey, ApiUser
 from ca_biositing.webservice.config import config
 from ca_biositing.webservice.dependencies import AdminUserDep, JWTCurrentUserDep, SessionDep
+from ca_biositing.webservice.mcp.auth.routes import get_workos
+from ca_biositing.webservice.mcp.auth.workos import WorkOSClient, WorkOSError
 from ca_biositing.webservice.services import user_admin
 from ca_biositing.webservice.services.auth_service import (
     authenticate_user,
@@ -29,6 +33,7 @@ from ca_biositing.webservice.v1.auth.schemas import (
     ApiKeyCreateResponse,
     ApiKeyResponse,
     ApiKeyUpdate,
+    McpGrant,
     Token,
     UserCreate,
     UserResponse,
@@ -331,6 +336,7 @@ def update_user(
     body: AdminUserUpdate,
     session: SessionDep,
     admin: AdminUserDep,
+    workos: WorkOSClient = Depends(get_workos),
 ) -> AdminUserResponse:
     """Update email, full name, disabled, or clear the Google link. Each change is audited.
 
@@ -348,4 +354,50 @@ def update_user(
     except user_admin.SelfDisableError:
         session.rollback()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Admins cannot disable their own account")
-    return _admin_view(result.user)
+    view = _admin_view(result.user)
+    if config.mcp_enabled and (result.email_changed or result.disabled_now):
+        try:
+            workos.revoke_all(result.user.id)
+            view.mcp_grants_revoked = True
+        except WorkOSError:
+            ref = uuid.uuid4().hex
+            logger.exception("MCP grant revocation failed for api_user_id=%s (ref=%s)", result.user.id, ref)
+            view.mcp_grants_revoked = False
+    return view
+
+
+def _require_mcp_enabled() -> None:
+    if not config.mcp_enabled:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+
+
+def _workos_unavailable() -> JSONResponse:
+    ref = uuid.uuid4().hex
+    logger.exception("WorkOS call failed (ref=%s)", ref)
+    return JSONResponse(status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        content={"detail": "WorkOS unavailable", "ref": ref})
+
+
+@router.get("/users/{user_id}/mcp-grants", response_model=List[McpGrant],
+            dependencies=[Depends(_require_mcp_enabled)])
+def list_mcp_grants(user_id: int, _admin: AdminUserDep,
+                    workos: WorkOSClient = Depends(get_workos)):
+    """MCP client applications the user has authorized in AuthKit. Admin JWT only."""
+    try:
+        grants = workos.list_grants(user_id)
+    except WorkOSError:
+        return _workos_unavailable()
+    return [McpGrant(application_id=g["application"]["id"], name=g["application"].get("name"),
+                     oauth_resource=g.get("oauth_resource"), granted_scopes=g.get("granted_scopes") or [])
+            for g in grants]
+
+
+@router.delete("/users/{user_id}/mcp-grants", dependencies=[Depends(_require_mcp_enabled)])
+def revoke_mcp_grants(user_id: int, _admin: AdminUserDep,
+                      workos: WorkOSClient = Depends(get_workos)):
+    """Revoke every MCP authorization. Access tokens already issued stay valid until they
+    expire (at most 5 minutes); disabling the user blocks them immediately."""
+    try:
+        return {"revoked": workos.revoke_all(user_id)}
+    except WorkOSError:
+        return _workos_unavailable()

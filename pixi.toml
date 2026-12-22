@@ -374,6 +374,7 @@ pydantic = ">=2.5,<3.0"
 pyjwt = ">=2.0,<3"
 pwdlib = { version = ">=0.2.0", extras = ["argon2"] }
 python-multipart = ">=0.0.9"
+mcp = ">=2.3,<3"
 
 [feature.webservice.tasks.generate-openapi]
 cmd = "python scripts/generate_openapi.py"

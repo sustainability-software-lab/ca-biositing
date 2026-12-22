@@ -543,6 +543,42 @@ For each environment (staging, then production), after the PR 0.5 steps above:
    until the new revision is up. ApiKey and API JWT access to `/mcp` don't use
    WorkOS and keep working.
 
+### MCP PR 1 deploy order
+
+MCP PR 1 ships in two parts: PR 1a (REST security: token separation, admin user
+endpoints, migration `0042`) and PR 1b (the MCP server, migration `0043`). Both
+keep `MCP_ENABLED=false`. For each environment (staging, then production):
+
+1. **Check the boot guard's secrets.** The webservice refuses to start outside
+   `DEPLOYMENT_ENV=local` unless `PORTAL_JWT_SECRET_KEY` and the portal
+   `GOOGLE_CLIENT_ID` are set, the portal key differs from `API_JWT_SECRET_KEY`,
+   and neither is a known default. Both come from secrets created in PR 0.5;
+   confirm they have versions:
+
+   ```bash
+   gcloud secrets versions list biocirv-<env>-portal-jwt-secret-key
+   gcloud secrets versions list biocirv-<env>-oauth2-client-id
+   ```
+
+2. **Migrate before the webservice revision.** The CI deploy already runs the
+   migrate job (`0042`, then `0043`) before phase 2. By hand, use the order in
+   the PR 0.5 runbook: `cloud-deploy-infra-direct`, `cloud-migrate-ci`, then
+   `cloud-deploy-direct`, with the same `IMAGE_TAG`.
+3. **Deploy PR 1a and announce the forced sign-in.** Tokens issued before it
+   stop working, so every API and portal user has to sign in again once.
+4. **Deploy PR 1b** (still `MCP_ENABLED=false`) and confirm `/mcp` is off:
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST https://<api host>/mcp   # 404
+   ```
+
+5. **Enabling MCP is a later PR** (PR 6), after #619.
+
+Cloud Run's own request logs record full URLs, including the `/mcp/login` query
+strings (the short-lived `external_auth_id` and the one-time Google `code`). The
+webservice redacts them from its own access log, but not from Cloud Run's.
+Restrict who can read the webservice's request logs.
+
 ---
 
 ## Local Development: OAuth2-Proxy for Prefect UI
