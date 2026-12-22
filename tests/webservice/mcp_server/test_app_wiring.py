@@ -76,10 +76,11 @@ def test_list_and_call_with_api_jwt(mcp_on):
             return tools, result
 
     tools, result = _run(flow)
-    assert [t.name for t in tools] == ["list_geoids"]
-    assert tools[0].annotations.read_only_hint is True
-    assert tools[0].output_schema["properties"].keys() >= {"geoids", "truncated"}
-    assert "session" not in tools[0].input_schema["properties"]
+    assert "list_geoids" in [t.name for t in tools]
+    assert all(t.annotations.read_only_hint is True for t in tools)
+    assert all("session" not in t.input_schema["properties"] for t in tools)
+    geoids_tool = next(t for t in tools if t.name == "list_geoids")
+    assert geoids_tool.output_schema["properties"].keys() >= {"geoids", "truncated"}
     assert result.is_error is False
     assert result.structured_content == {"geoids": ["06001"], "truncated": True}
 

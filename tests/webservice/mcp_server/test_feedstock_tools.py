@@ -1,0 +1,107 @@
+"""Feedstock availability and analysis tools (#604)."""
+
+from __future__ import annotations
+
+import anyio
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from ca_biositing.webservice.exceptions import ParameterNotFoundException, ResourceNotFoundException
+from ca_biositing.webservice.mcp.registry import build_server, default_registry
+from ca_biositing.webservice.mcp.runtime import ToolRuntime
+from ca_biositing.webservice.mcp.tools import feedstocks
+from ca_biositing.webservice.services.analysis_service import AnalysisService
+from ca_biositing.webservice.services.availability_service import AvailabilityService
+
+FEEDSTOCK_TOOLS = {
+    "list_geoids",
+    "list_availability_resources",
+    "get_feedstock_availability",
+    "list_analysis_resources",
+    "list_analysis_geoids",
+    "list_analysis_parameters",
+    "get_feedstock_analysis",
+    "list_feedstock_analysis",
+}
+
+
+def _tool_names(tiers):
+    rt = ToolRuntime(ro_session_factory=None, rw_session_factory=None, rate_limit_per_minute=1)
+    server = build_server(default_registry(), tiers, rt, verifier=None,
+                          issuer_url="https://localhost", resource_url="https://localhost/mcp")
+    return {t.name for t in anyio.run(server.list_tools)}
+
+
+def test_registered_on_authenticated_mount_only():
+    assert _tool_names({"authenticated"}) >= FEEDSTOCK_TOOLS
+    assert _tool_names({"public"}) == set()
+
+
+def test_descriptions_name_a_discovery_tool():
+    for spec in default_registry().specs({"authenticated"}):
+        if spec.name in FEEDSTOCK_TOOLS and spec.name.startswith("get_"):
+            assert "list_" in spec.description, spec.name
+
+
+@pytest.mark.parametrize("tool,service,method", [
+    (feedstocks.list_availability_resources, AvailabilityService, "list_resources"),
+    (feedstocks.list_analysis_resources, AnalysisService, "list_resources"),
+    (feedstocks.list_analysis_geoids, AnalysisService, "list_geoids"),
+    (feedstocks.list_analysis_parameters, AnalysisService, "list_parameters"),
+])
+def test_value_lists_bound_and_flag_truncation(monkeypatch, tool, service, method):
+    monkeypatch.setattr(service, method, staticmethod(lambda session: ["a", "b", "c"]))
+    out = tool(None, limit=2)
+    assert out.values == ["a", "b"] and out.truncated is True
+    out = tool(None)
+    assert out.values == ["a", "b", "c"] and out.truncated is False
+
+
+def test_get_feedstock_availability_shape(monkeypatch):
+    monkeypatch.setattr(AvailabilityService, "get_by_resource", staticmethod(
+        lambda session, resource, geoid: {"resource": resource, "geoid": geoid,
+                                          "from_month": 4, "to_month": 9}))
+    out = feedstocks.get_feedstock_availability(None, resource="almond hulls", geoid="06077")
+    assert out.model_dump() == {"resource": "almond hulls", "geoid": "06077",
+                                "from_month": 4, "to_month": 9}
+
+
+def test_get_feedstock_analysis_shape(monkeypatch):
+    monkeypatch.setattr(AnalysisService, "get_by_resource", staticmethod(
+        lambda session, resource, geoid, parameter: {"resource": resource, "geoid": geoid,
+                                                     "parameter": parameter, "value": 41.5,
+                                                     "unit": "%"}))
+    out = feedstocks.get_feedstock_analysis(None, resource="r", geoid="06077", parameter="ash")
+    assert out.model_dump() == {"resource": "r", "geoid": "06077", "parameter": "ash",
+                                "value": 41.5, "unit": "%"}
+
+
+def test_list_feedstock_analysis_bounds_and_flags_truncation(monkeypatch):
+    item = {"parameter": "ash", "value": 1.0, "unit": "%", "dimension": None,
+            "dimension_value": None, "dimension_unit": None}
+    monkeypatch.setattr(AnalysisService, "list_by_resource", staticmethod(
+        lambda session, resource, geoid: {"resource": resource, "geoid": geoid,
+                                          "data": [item, item, item]}))
+    out = feedstocks.list_feedstock_analysis(None, resource="r", geoid="06077", limit=2)
+    assert (out.resource, out.geoid, len(out.data), out.truncated) == ("r", "06077", 2, True)
+    assert out.data[0].parameter == "ash"
+    out = feedstocks.list_feedstock_analysis(None, resource="r", geoid="06077")
+    assert len(out.data) == 3 and out.truncated is False
+
+
+def test_unknown_resource_points_to_discovery_tool(monkeypatch):
+    def missing(session, resource, geoid):
+        raise ResourceNotFoundException(resource)
+
+    monkeypatch.setattr(AvailabilityService, "get_by_resource", staticmethod(missing))
+    with pytest.raises(ToolError, match=r"Resource not found: nope.*list_availability_resources"):
+        feedstocks.get_feedstock_availability(None, resource="nope", geoid="06077")
+
+
+def test_unknown_parameter_points_to_discovery_tool(monkeypatch):
+    def missing(session, resource, geoid, parameter):
+        raise ParameterNotFoundException(parameter, "x")
+
+    monkeypatch.setattr(AnalysisService, "get_by_resource", staticmethod(missing))
+    with pytest.raises(ToolError, match="list_analysis_parameters"):
+        feedstocks.get_feedstock_analysis(None, resource="r", geoid="06077", parameter="nope")
