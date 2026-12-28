@@ -61,10 +61,11 @@ class Registry:
 
 def default_registry() -> Registry:
     """Registry with every tool module registered."""
-    from ca_biositing.webservice.mcp.tools import feedstocks
+    from ca_biositing.webservice.mcp.tools import feedstocks, usda
 
     registry = Registry()
     feedstocks.register(registry)
+    usda.register(registry)
     return registry
 
 
