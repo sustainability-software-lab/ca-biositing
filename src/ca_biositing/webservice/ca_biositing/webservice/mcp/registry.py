@@ -18,6 +18,7 @@ from ca_biositing.webservice.mcp.principal import DATA_READ
 Tier = Literal["public", "authenticated", "kb"]
 _TIERS = {"public", "authenticated", "kb"}
 _NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+GUIDE = "docs/webservice/mcp/adding-tools.md"
 
 
 @dataclass(frozen=True)
@@ -36,22 +37,29 @@ class Registry:
 
     def add(self, spec: ToolSpec) -> None:
         """Register a tool after checking it follows the registry contract; raises ValueError otherwise."""
+        problem = self._problem(spec)
+        if problem:
+            raise ValueError(f"{problem}. See {GUIDE}")
+        self._specs[spec.name] = spec
+
+    def _problem(self, spec: ToolSpec) -> str | None:
+        """The first contract violation in `spec`, or None."""
         if not _NAME.match(spec.name):
-            raise ValueError(f"{spec.name!r}: tool names must be snake_case")
+            return f"{spec.name!r}: tool names must be snake_case"
         if len(spec.description) < 40:
-            raise ValueError(f"{spec.name}: description must be at least 40 characters")
+            return f"{spec.name}: description must be at least 40 characters"
         if spec.tier not in _TIERS:
-            raise ValueError(f"{spec.name}: unknown tier {spec.tier!r}")
+            return f"{spec.name}: unknown tier {spec.tier!r}"
         if spec.tier != "public" and not spec.scopes:
-            raise ValueError(f"{spec.name}: non-public tools need at least one scope")
+            return f"{spec.name}: non-public tools need at least one scope"
         if not (isinstance(spec.output_model, type) and issubclass(spec.output_model, BaseModel)):
-            raise ValueError(f"{spec.name}: output_model must be a pydantic BaseModel")
+            return f"{spec.name}: output_model must be a pydantic BaseModel"
         params = list(inspect.signature(spec.handler).parameters)
         if not params or params[0] != "session":
-            raise ValueError(f"{spec.name}: handler's first parameter must be 'session'")
+            return f"{spec.name}: handler's first parameter must be 'session'"
         if spec.name in self._specs:
-            raise ValueError(f"duplicate tool name {spec.name}")
-        self._specs[spec.name] = spec
+            return f"duplicate tool name {spec.name}"
+        return None
 
     def specs(self, tiers: Iterable[str]) -> list[ToolSpec]:
         """Registered tools whose tier is in `tiers`."""
