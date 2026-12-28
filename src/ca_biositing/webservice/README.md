@@ -98,7 +98,8 @@ With `MCP_ENABLED=true` the webservice serves a
 (streamable HTTP, stateless, JSON responses) and its protected-resource metadata
 at `/.well-known/oauth-protected-resource/mcp`. With it off, both paths and the
 `/mcp/login` pages return 404. All tools are read-only. The feedstock tools
-mirror `/v1/feedstocks/availability` and `/v1/feedstocks/analysis`:
+mirror `/v1/feedstocks/availability`, `/v1/feedstocks/analysis`, and
+`/v1/feedstocks/usda/{census,survey}`:
 
 | Tool                                                                          | Returns                                                        |
 | ----------------------------------------------------------------------------- | -------------------------------------------------------------- |
@@ -106,6 +107,9 @@ mirror `/v1/feedstocks/availability` and `/v1/feedstocks/analysis`:
 | `get_feedstock_availability`                                                  | Seasonal window (`from_month`–`to_month`) for a resource/geoid |
 | `list_analysis_resources`, `list_analysis_geoids`, `list_analysis_parameters` | Valid arguments for the analysis tools                         |
 | `get_feedstock_analysis`, `list_feedstock_analysis`                           | One or all lab analysis values for a resource/geoid            |
+| `list_usda_{census,survey}_{crops,resources,geoids,parameters}`               | Valid arguments for the USDA census and survey tools           |
+| `get_usda_{census,survey}_by_{crop,resource}`                                 | One USDA value for a crop or resource in a geoid               |
+| `list_usda_{census,survey}_by_{crop,resource}`                                | All USDA values for a crop or resource in a geoid              |
 
 List tools take a `limit` and return `truncated: true` when more values exist.
 
