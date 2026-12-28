@@ -25,11 +25,15 @@ FEEDSTOCK_TOOLS = {
 }
 
 
+def _server(tiers, ro_session_factory=None, dev_mode=False):
+    rt = ToolRuntime(ro_session_factory=ro_session_factory, rw_session_factory=None,
+                     rate_limit_per_minute=1, dev_mode=dev_mode)
+    return build_server(default_registry(), tiers, rt, verifier=None,
+                        issuer_url="https://localhost", resource_url="https://localhost/mcp")
+
+
 def _tool_names(tiers):
-    rt = ToolRuntime(ro_session_factory=None, rw_session_factory=None, rate_limit_per_minute=1)
-    server = build_server(default_registry(), tiers, rt, verifier=None,
-                          issuer_url="https://localhost", resource_url="https://localhost/mcp")
-    return {t.name for t in anyio.run(server.list_tools)}
+    return {t.name for t in anyio.run(_server(tiers).list_tools)}
 
 
 def test_registered_on_authenticated_mount_only():
@@ -41,6 +45,26 @@ def test_descriptions_name_a_discovery_tool():
     for spec in default_registry().specs({"authenticated"}):
         if spec.name in FEEDSTOCK_TOOLS and spec.name.startswith("get_"):
             assert "list_" in spec.description, spec.name
+
+
+@pytest.mark.parametrize("name,args,message", [
+    ("get_feedstock_availability", {"resource": "r", "geoid": "6077"}, "string_pattern_mismatch"),
+    ("get_feedstock_analysis", {"resource": "r", "geoid": "06O77", "parameter": "ash"},
+     "string_pattern_mismatch"),
+    ("list_availability_resources", {"limit": 0}, "greater_than_equal"),
+    ("list_analysis_parameters", {"limit": 5001}, "less_than_equal"),
+])
+def test_sdk_rejects_invalid_arguments_before_the_service(monkeypatch, name, args, message):
+    """The Annotated constraints are enforced by the SDK, not by calling the handler directly."""
+    def must_not_run(*a, **k):
+        raise AssertionError("service called despite invalid arguments")
+
+    for service, method in [(AvailabilityService, "get_by_resource"), (AvailabilityService, "list_resources"),
+                            (AnalysisService, "get_by_resource"), (AnalysisService, "list_parameters")]:
+        monkeypatch.setattr(service, method, staticmethod(must_not_run))
+    server = _server({"authenticated"}, ro_session_factory=lambda: None, dev_mode=True)
+    with pytest.raises(ToolError, match=message):
+        anyio.run(server.call_tool, name, args)
 
 
 @pytest.mark.parametrize("tool,service,method", [
