@@ -23,6 +23,10 @@ depends_on: Union[str, Sequence[str], None] = None
 TEST_CLEANUP_ROLE = "biocirv_test_cleanup"
 AUDIT_TABLE = "auth.api_user_audit"
 AUDIT_CLEANUP_COLUMNS = ("id", "actor_id", "target_id", "at")
+# The characters Python's str.isspace() accepts, so the backfill matches
+# normalize_email's .strip() (btrim alone strips only spaces).
+_WS = r"[\t\n\v\f\r\x1c-\x1f \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
+NORMALIZED_EMAIL_SQL = "NULLIF(lower(regexp_replace({col}, '^" + _WS + "+|" + _WS + "+$', '', 'g')), '')"
 
 
 def upgrade() -> None:
@@ -54,10 +58,8 @@ def upgrade() -> None:
     op.create_index(
         op.f("ix_auth_api_user_audit_target_id"), "api_user_audit", ["target_id"], schema="auth"
     )
-    op.execute(
-        "UPDATE auth.api_user SET email = NULLIF(lower(btrim(email)), '') "
-        "WHERE email IS DISTINCT FROM NULLIF(lower(btrim(email)), '')"
-    )
+    normalized = NORMALIZED_EMAIL_SQL.format(col="email")
+    op.execute(f"UPDATE auth.api_user SET email = {normalized} WHERE email IS DISTINCT FROM {normalized}")
     op.execute(f"GRANT DELETE ON {AUDIT_TABLE} TO {TEST_CLEANUP_ROLE}")
     op.execute(
         f"GRANT SELECT ({', '.join(AUDIT_CLEANUP_COLUMNS)}) ON {AUDIT_TABLE} TO {TEST_CLEANUP_ROLE}"
