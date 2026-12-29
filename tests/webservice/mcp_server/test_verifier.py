@@ -162,3 +162,23 @@ def test_api_key_cached_but_revocation_honoured(verifier, make_user, rw_engine, 
 @pytest.mark.parametrize("token", ["", "short", "x" * 129, "a.b"])
 def test_malformed_tokens_rejected(verifier, token):
     assert _verify(verifier, token) is None
+
+
+def _hs256_with_header(header: dict) -> str:
+    import base64
+    import hashlib
+    import hmac
+    import json
+
+    def b64(raw: bytes) -> str:
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    signing_input = f"{b64(json.dumps(header).encode())}.{b64(json.dumps({'sub': 'alice'}).encode())}"
+    sig = hmac.new(SECRET.encode(), signing_input.encode(), hashlib.sha256).digest()
+    return f"{signing_input}.{b64(sig)}"
+
+
+@pytest.mark.parametrize("header", [{"alg": "HS256", "kid": 123}, {"alg": "HS256", "crit": ["x"]}])
+def test_invalid_jwt_headers_rejected_not_raised(verifier, header):
+    """PyJWT raises InvalidTokenError (not DecodeError) for these even without signature checks."""
+    assert _verify(verifier, _hs256_with_header(header)) is None

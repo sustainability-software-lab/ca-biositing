@@ -52,7 +52,7 @@ class McpTokenVerifier:
             if token.count(".") == 2:
                 try:
                     unverified = jwt.decode(token, options={"verify_signature": False})
-                except jwt.DecodeError:
+                except jwt.InvalidTokenError:
                     return None
                 iss = unverified.get("iss")
                 if iss is None:
