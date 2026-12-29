@@ -106,7 +106,8 @@ def mcp_login_callback(
 ) -> Response:
     claims = login_state.decode_state(config.jwt_secret_key, request.cookies.get(login_state.COOKIE))
     returned_state = request.query_params.get("state", "")
-    if claims is None or not hmac.compare_digest(claims["state"], returned_state):
+    # Compare bytes: compare_digest raises TypeError on non-ASCII str input.
+    if claims is None or not hmac.compare_digest(claims["state"].encode(), returned_state.encode()):
         return _clear(_page(400, RESTART))
     if request.query_params.get("error"):
         return _clear(_page(400, "Google sign-in was cancelled. Start again from your MCP client."))

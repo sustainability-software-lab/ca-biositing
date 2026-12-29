@@ -115,6 +115,16 @@ def test_callback_without_cookie_or_wrong_state_is_refused(env):
     assert workos.completed == []
 
 
+@pytest.mark.parametrize("state", ["é", "\u2603" * 43])
+def test_non_ascii_state_is_refused_and_clears_cookie(env, state):
+    client, _, workos, _ = env
+    _start(client)
+    r = client.get("/mcp/login/google/callback", params={"code": "c1", "state": state})
+    assert r.status_code == 400
+    assert 'mcp_login_state=""' in r.headers["set-cookie"] or "max-age=0" in r.headers["set-cookie"].lower()
+    assert workos.completed == []
+
+
 def test_pkce_verifier_matches_challenge(env):
     from ca_biositing.webservice.mcp.auth.google import pkce_challenge
 
