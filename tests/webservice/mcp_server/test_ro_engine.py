@@ -7,7 +7,7 @@ import os
 import pytest
 import sqlalchemy as sa
 
-from ca_biositing.webservice.mcp.db import RO_CONNECT_OPTIONS, make_ro_engine
+from ca_biositing.webservice.mcp.db import RO_CONNECT_ARGS, RO_CONNECT_OPTIONS, make_ro_engine
 
 LOCAL_RO_URL = "postgresql://biocirv_mcp_ro:biocirv_mcp_ro_dev@localhost:5432/biocirv_db"
 
@@ -28,3 +28,44 @@ def test_live_ro_session_settings():
         pytest.skip("local Postgres with biocirv_mcp_ro not available (pixi run db-mcp-roles-local)")
     finally:
         eng.dispose()
+
+
+def test_connect_args_bound_connection_and_dead_peer_waits():
+    """libpq bounds connection setup and detects a dead server, so abandoned workers end."""
+    assert RO_CONNECT_ARGS["options"] == RO_CONNECT_OPTIONS
+    assert RO_CONNECT_ARGS["connect_timeout"] == 5
+    assert RO_CONNECT_ARGS["keepalives"] == 1
+    assert RO_CONNECT_ARGS["keepalives_idle"] + RO_CONNECT_ARGS["keepalives_interval"] * RO_CONNECT_ARGS["keepalives_count"] <= 30
+
+
+def test_stalled_server_connect_fails_fast():
+    """A server that accepts TCP but never answers must not hang a tool worker."""
+    import socket
+    import threading
+    import time
+
+    srv = socket.socket()
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(5)
+    held = []
+
+    def accept():
+        while True:
+            try:
+                held.append(srv.accept()[0])
+            except OSError:
+                return
+
+    threading.Thread(target=accept, daemon=True).start()
+    eng = make_ro_engine(f"postgresql://u:p@127.0.0.1:{srv.getsockname()[1]}/db")
+    started = time.monotonic()
+    try:
+        with pytest.raises(sa.exc.OperationalError):
+            with eng.connect():
+                pass
+        assert time.monotonic() - started < RO_CONNECT_ARGS["connect_timeout"] + 3
+    finally:
+        eng.dispose()
+        srv.close()
+        for conn in held:
+            conn.close()
