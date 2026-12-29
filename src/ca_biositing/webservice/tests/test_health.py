@@ -34,4 +34,5 @@ def test_health_returns_503_when_db_unavailable():
     assert resp.status_code == 503
     body = resp.json()
     assert body["status"] == "unhealthy"
-    assert "connection refused" in body["database"]
+    assert body["database"] == "unavailable"
+    assert "connection refused" not in resp.text

@@ -57,6 +57,9 @@ def authenticate_user(session: Session, username: str, password: str) -> Optiona
     return user
 
 
+API_TOKEN_USE = "api"
+
+
 def create_access_token(
     data: dict,
     secret_key: str,
@@ -76,7 +79,7 @@ def create_access_token(
     """
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + (expires_delta or timedelta(minutes=30))
-    to_encode.update({"exp": expire})
+    to_encode.update({"exp": expire, "token_use": API_TOKEN_USE})
     return jwt.encode(to_encode, secret_key, algorithm=algorithm)
 
 
@@ -88,13 +91,17 @@ def decode_access_token(
     """Decode a JWT access token and return the username (sub claim).
 
     Returns None if the token is invalid, expired, or missing the sub claim.
+    Rejects tokens whose token_use is not "api" (portal tokens, MCP login
+    state, and tokens issued before token_use existed).
     """
     try:
         payload = jwt.decode(token, secret_key, algorithms=[algorithm])
-        username: Optional[str] = payload.get("sub")
-        return username
     except jwt.InvalidTokenError:
         return None
+    if payload.get("token_use") != API_TOKEN_USE:
+        return None
+    username: Optional[str] = payload.get("sub")
+    return username
 
 
 # --- API Key helpers ---

@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import logging
 import re
+import uuid
 
 from urllib.parse import quote
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -21,7 +23,7 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 
 from ca_biositing.datamodels.database import get_engine
 
-from ca_biositing.webservice.config import config
+from ca_biositing.webservice.config import DEFAULT_JWT_SECRET, check_boot_config, config
 from ca_biositing.webservice.services.dashboard_loader import (
     load_dashboard_asset,
     sanitize_dashboard_subpath,
@@ -32,11 +34,13 @@ from ca_biositing.webservice.v1 import router as v1_router
 logger = logging.getLogger(__name__)
 
 # Warn if the JWT secret key is the insecure default
-if config.jwt_secret_key == "changeme-only-for-local-dev-do-not-use-in-prod!!":
+if config.jwt_secret_key == DEFAULT_JWT_SECRET:
     logger.warning(
         "API_JWT_SECRET_KEY is set to the insecure default. "
         "Set a strong random secret in production via GCP Secret Manager."
     )
+
+check_boot_config(config)
 
 # Create FastAPI application with metadata
 app = FastAPI(
@@ -59,6 +63,15 @@ app.add_middleware(
 
 
 # Exception handlers
+def _internal_error(request: Request, message: str) -> JSONResponse:
+    ref = uuid.uuid4().hex
+    logger.exception("%s on %s (ref=%s)", message, request.url.path, ref)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "Internal server error", "ref": ref},
+    )
+
+
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(
     request: Request, exc: RequestValidationError
@@ -76,7 +89,7 @@ async def validation_exception_handler(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
         content={
             "detail": "Validation error",
-            "errors": exc.errors(),
+            "errors": jsonable_encoder(exc.errors()),
         },
     )
 
@@ -102,17 +115,14 @@ async def db_operational_error_handler(
             content={"detail": "Database is temporarily busy. Please retry."},
             headers={"Retry-After": "2"},
         )
-    logger.exception("Database operational error on %s", request.url.path)
     path = request.url.path
     if path == "/v1/geospatial" or path.startswith("/v1/geospatial/"):
+        logger.exception("Database operational error on %s", path)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={"detail": "Internal server error"},
         )
-    return JSONResponse(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={"detail": "Internal server error", "error": str(exc)},
-    )
+    return _internal_error(request, "Database operational error")
 
 
 @app.exception_handler(SQLAlchemyTimeoutError)
@@ -139,20 +149,14 @@ async def general_exception_handler(request: Request, exc: Exception) -> JSONRes
     Returns:
         JSONResponse with error message
     """
-    logger.exception("Unhandled exception on %s", request.url.path)
     path = request.url.path
     if path == "/v1/geospatial" or path.startswith("/v1/geospatial/"):
+        logger.exception("Unhandled exception on %s", path)
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={"detail": "Internal server error"},
         )
-    return JSONResponse(
-        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={
-            "detail": "Internal server error",
-            "error": str(exc),
-        },
-    )
+    return _internal_error(request, "Unhandled exception")
 
 
 # Root endpoint
@@ -184,9 +188,10 @@ def health_check() -> JSONResponse:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
         return JSONResponse(content={"status": "healthy", "database": "connected"})
-    except Exception as e:
+    except Exception:
+        logger.exception("Health check database probe failed")
         return JSONResponse(
-            content={"status": "unhealthy", "database": str(e)},
+            content={"status": "unhealthy", "database": "unavailable"},
             status_code=503,
         )
 

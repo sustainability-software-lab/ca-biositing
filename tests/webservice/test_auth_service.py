@@ -105,6 +105,35 @@ def test_decode_access_token_missing_sub():
     assert result is None
 
 
+def test_create_access_token_sets_token_use_api():
+    import jwt as pyjwt
+
+    token = create_access_token({"sub": "alice"}, SECRET, ALGORITHM)
+    assert pyjwt.decode(token, SECRET, algorithms=[ALGORITHM])["token_use"] == "api"
+
+
+def test_decode_access_token_rejects_token_without_token_use():
+    import jwt as pyjwt
+    from datetime import datetime, timedelta, timezone
+
+    payload = {"sub": "alice", "exp": datetime.now(timezone.utc) + timedelta(minutes=5)}
+    token = pyjwt.encode(payload, SECRET, algorithm=ALGORITHM)
+    assert decode_access_token(token, SECRET, ALGORITHM) is None
+
+
+def test_decode_access_token_rejects_portal_token_use():
+    import jwt as pyjwt
+    from datetime import datetime, timedelta, timezone
+
+    payload = {
+        "sub": "alice",
+        "token_use": "biocirv_portal",
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=5),
+    }
+    token = pyjwt.encode(payload, SECRET, algorithm=ALGORITHM)
+    assert decode_access_token(token, SECRET, ALGORITHM) is None
+
+
 # --- authenticate_user ---
 
 

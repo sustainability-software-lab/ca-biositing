@@ -102,6 +102,39 @@ def test_register_as_admin(auth_client, admin_token):
     assert "hashed_password" not in body
 
 
+def test_register_normalizes_email(auth_client, admin_token):
+    resp = auth_client.post(
+        "/v1/auth/register",
+        json={"username": "newbie", "password": "longpassword", "email": "  New.User@Example.ORG "},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["email"] == "new.user@example.org"
+
+
+def test_register_invalid_email_is_422_not_500(auth_client, admin_token):
+    resp = auth_client.post(
+        "/v1/auth/register",
+        json={"username": "bademail", "password": "longpassword", "email": "not-an-email"},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert resp.status_code == 422, resp.text
+    body = resp.json()
+    assert body["detail"] == "Validation error"
+    err = body["errors"][0]
+    assert err["loc"] == ["body", "email"]
+    assert "Invalid email address" in err["msg"]
+
+
+def test_register_non_string_email_is_422(auth_client, admin_token):
+    resp = auth_client.post(
+        "/v1/auth/register",
+        json={"username": "numemail", "password": "longpassword", "email": 123},
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert resp.status_code == 422, resp.text
+
+
 def test_register_as_non_admin(auth_client, user_token):
     resp = auth_client.post(
         "/v1/auth/register",

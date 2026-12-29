@@ -269,7 +269,7 @@ depends-on = [{ task = "run-qgis", environment = "gis" }]
 [tasks.start-webservice]
 cwd = "src"
 cmd = "uvicorn ca_biositing.webservice.main:app --reload"
-env = { PYTHONPATH = ".." }
+env = { PYTHONPATH = "..", DEPLOYMENT_ENV = "local" }
 
 [tasks.test]
 cmd = "python -m pytest tests/ --verbose"
@@ -377,6 +377,7 @@ python-multipart = ">=0.0.9"
 
 [feature.webservice.tasks.generate-openapi]
 cmd = "python scripts/generate_openapi.py"
+env = { DEPLOYMENT_ENV = "local" }
 description = "Generate static OpenAPI spec to docs/api/openapi.json."
 
 [feature.webservice.tasks.create-admin]

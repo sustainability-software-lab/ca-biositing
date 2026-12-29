@@ -31,6 +31,8 @@ class ApiUser(SQLModel, table=True):
     full_name: Optional[str] = Field(default=None)
     is_admin: bool = Field(default=False, nullable=False)
     disabled: bool = Field(default=False, nullable=False)
+    # Google OIDC subject linked by the MCP login (spec §5 Identity binding).
+    google_sub: Optional[str] = Field(default=None, unique=True, index=True)
     created_at: Optional[datetime] = Field(
         default=None,
         sa_column_kwargs={"server_default": sa.text("CURRENT_TIMESTAMP")},

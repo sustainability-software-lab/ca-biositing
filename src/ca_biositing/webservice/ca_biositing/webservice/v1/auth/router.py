@@ -14,6 +14,7 @@ from sqlmodel import select
 from ca_biositing.datamodels.models import ApiKey, ApiUser
 from ca_biositing.webservice.config import config
 from ca_biositing.webservice.dependencies import AdminUserDep, JWTCurrentUserDep, SessionDep
+from ca_biositing.webservice.services import user_admin
 from ca_biositing.webservice.services.auth_service import (
     authenticate_user,
     create_access_token,
@@ -21,6 +22,9 @@ from ca_biositing.webservice.services.auth_service import (
     get_password_hash,
 )
 from ca_biositing.webservice.v1.auth.schemas import (
+    AdminUserList,
+    AdminUserResponse,
+    AdminUserUpdate,
     ApiKeyCreate,
     ApiKeyCreateResponse,
     ApiKeyResponse,
@@ -294,3 +298,54 @@ def update_api_key(
         last_used_at=key.last_used_at,
         created_at=key.created_at,
     )
+
+
+def _admin_view(u: ApiUser) -> AdminUserResponse:
+    return AdminUserResponse(
+        id=u.id, username=u.username, email=u.email, full_name=u.full_name,
+        is_admin=u.is_admin, disabled=u.disabled,
+        google_sub_set=u.google_sub is not None, created_at=u.created_at,
+    )
+
+
+@router.get("/users", response_model=AdminUserList)
+def list_users(
+    session: SessionDep,
+    _admin: AdminUserDep,
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    email_missing: bool = False,
+    email_duplicate: bool = False,
+) -> AdminUserList:
+    """List API users. Admin JWT only. Never returns password hashes or Google subjects."""
+    rows, total = user_admin.list_users(
+        session, limit=limit, offset=offset,
+        email_missing=email_missing, email_duplicate=email_duplicate,
+    )
+    return AdminUserList(items=[_admin_view(u) for u in rows], total=total, limit=limit, offset=offset)
+
+
+@router.patch("/users/{user_id}", response_model=AdminUserResponse)
+def update_user(
+    user_id: int,
+    body: AdminUserUpdate,
+    session: SessionDep,
+    admin: AdminUserDep,
+) -> AdminUserResponse:
+    """Update email, full name, disabled, or clear the Google link. Each change is audited.
+
+    Changing the email also clears the Google link, so the next MCP login re-binds.
+    """
+    user = session.get(ApiUser, user_id)
+    if user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    changes = body.model_dump(include=body.model_fields_set)
+    try:
+        result = user_admin.update_user(session, admin, user, changes)
+    except user_admin.UserUpdateConflict:
+        session.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email already used by another user")
+    except user_admin.SelfDisableError:
+        session.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Admins cannot disable their own account")
+    return _admin_view(result.user)

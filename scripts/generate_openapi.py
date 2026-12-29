@@ -28,7 +28,7 @@ def main() -> None:
 
     schema = app.openapi()
     OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
-    OUTPUT_PATH.write_text(json.dumps(schema, indent=2))
+    OUTPUT_PATH.write_text(json.dumps(schema, indent=2) + "\n")
     print(f"OpenAPI spec written to {OUTPUT_PATH.relative_to(REPO_ROOT)}")
 
 
