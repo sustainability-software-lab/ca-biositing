@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from typing import NoReturn
 
 import pytest
 import sqlalchemy as sa
@@ -80,7 +81,7 @@ def test_stalled_server_connect_fails_fast():
         assert not listener.is_alive()
 
 
-def test_mcp_rw_engine_bounds_connection_setup(monkeypatch):
+def test_mcp_rw_engine_bounds_connection_setup(monkeypatch: pytest.MonkeyPatch) -> None:
     """The rate limiter and verifier use their own engine with a connect timeout (#653 review)."""
     from ca_biositing.datamodels.config import settings
     from ca_biositing.webservice.mcp import app as mcp_app
@@ -88,9 +89,9 @@ def test_mcp_rw_engine_bounds_connection_setup(monkeypatch):
 
     import psycopg2
 
-    seen = {}
+    seen: dict[str, object] = {}
 
-    def fake_connect(*args, **kwargs):
+    def fake_connect(*args: object, **kwargs: object) -> NoReturn:
         seen.update(kwargs)
         raise psycopg2.OperationalError("stop before connecting")
 
