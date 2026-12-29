@@ -131,7 +131,8 @@ task prompts for the password):
 ```bash
 pixi run -e webservice create-admin --username admin --email you@example.org
 curl -s -X POST localhost:8000/v1/auth/token \
-  -d username=admin -d 'password=<the password you set>' | jq -r .access_token
+  --data-urlencode username=admin --data-urlencode 'password=<the password you set>' |
+  pixi run -e webservice python -c 'import json, sys; print(json.load(sys.stdin)["access_token"])'
 ```
 
 Then connect [MCP Inspector](https://github.com/modelcontextprotocol/inspector)
