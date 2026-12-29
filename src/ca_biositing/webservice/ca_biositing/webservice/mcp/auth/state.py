@@ -21,12 +21,14 @@ def _key(secret: str) -> bytes:
 
 
 def encode_state(secret: str, *, external_auth_id: str, state: str, nonce: str, code_verifier: str) -> str:
+    """Sign the login state cookie value (expires after TTL_SECONDS)."""
     exp = datetime.now(timezone.utc) + timedelta(seconds=TTL_SECONDS)
     return jwt.encode({"ext": external_auth_id, "state": state, "nonce": nonce, "cv": code_verifier,
                        "token_use": TOKEN_USE, "exp": exp}, _key(secret), algorithm="HS256")
 
 
 def decode_state(secret: str, value: Optional[str]) -> Optional[dict]:
+    """Return the login state claims, or None if missing, expired, tampered with, or not a login-state token."""
     if not value:
         return None
     try:

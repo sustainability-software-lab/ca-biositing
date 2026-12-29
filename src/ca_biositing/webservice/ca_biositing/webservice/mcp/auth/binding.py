@@ -36,6 +36,7 @@ def _claim(session: Session, user_id: int, email: str, sub: str) -> bool:
 
 
 def bind_google_identity(session: Session, sub: str, email: str) -> Union[ApiUser, BindRefused]:
+    """Return the ApiUser linked to this Google identity, linking it on first sign-in, or why it was refused."""
     linked = session.exec(select(ApiUser).where(ApiUser.google_sub == sub)).first()
     if linked is not None:
         return BindRefused.NO_ACCOUNT if linked.disabled else linked

@@ -47,6 +47,13 @@ def _is_query_cancel(exc: BaseException) -> bool:
 
 
 def make_tool(spec: ToolSpec, rt: ToolRuntime):
+    """Wrap a sync tool handler as the async callable the SDK registers.
+
+    The wrapper checks the caller's scopes and rate limit, runs the handler in a
+    worker thread on a read-only session within the deadline, checks the output
+    type, maps errors to ToolError, and logs one line per call. Its signature
+    drops the handler's `session` parameter so the SDK's input schema omits it.
+    """
     sig = inspect.signature(spec.handler)
     public_params = list(sig.parameters.values())[1:]
 

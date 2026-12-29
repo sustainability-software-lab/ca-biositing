@@ -10,6 +10,13 @@ RO_CONNECT_OPTIONS = "-c default_transaction_read_only=on -c statement_timeout=1
 
 
 def make_ro_engine(url: str) -> Engine:
+    """Engine for MCP tool sessions on the read-only role.
+
+    `url` is a Postgres URL for biocirv_mcp_ro (MCP_DB_URL); a plain
+    `postgresql://` scheme is switched to psycopg2. Every connection sets
+    default_transaction_read_only=on and statement_timeout=10s itself, since
+    the role's own defaults can be overridden.
+    """
     parsed = make_url(url)
     if parsed.drivername == "postgresql":
         parsed = parsed.set(drivername="postgresql+psycopg2")

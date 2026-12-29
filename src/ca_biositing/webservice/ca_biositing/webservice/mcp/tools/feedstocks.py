@@ -26,6 +26,7 @@ def list_geoids(
 
 
 def register(registry: Registry) -> None:
+    """Add this module's tools to `registry`."""
     registry.add(
         ToolSpec(
             name="list_geoids",

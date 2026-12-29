@@ -4,6 +4,7 @@ from typing import Iterable, Optional
 
 
 def host_allowed(host: Optional[str], allowed: Iterable[str]) -> bool:
+    """Whether a Host header matches an allowed entry: exact, or `name:*` for any port."""
     if not host:
         return False
     for entry in allowed:

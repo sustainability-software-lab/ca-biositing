@@ -35,6 +35,7 @@ class Registry:
         self._specs: dict[str, ToolSpec] = {}
 
     def add(self, spec: ToolSpec) -> None:
+        """Register a tool after checking it follows the registry contract; raises ValueError otherwise."""
         if not _NAME.match(spec.name):
             raise ValueError(f"{spec.name!r}: tool names must be snake_case")
         if len(spec.description) < 40:
@@ -53,11 +54,13 @@ class Registry:
         self._specs[spec.name] = spec
 
     def specs(self, tiers: Iterable[str]) -> list[ToolSpec]:
+        """Registered tools whose tier is in `tiers`."""
         wanted = set(tiers)
         return [s for s in self._specs.values() if s.tier in wanted]
 
 
 def default_registry() -> Registry:
+    """Registry with every tool module registered."""
     from ca_biositing.webservice.mcp.tools import feedstocks
 
     registry = Registry()

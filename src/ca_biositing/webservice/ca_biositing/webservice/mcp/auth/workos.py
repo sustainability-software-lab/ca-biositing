@@ -44,6 +44,7 @@ class WorkOSClient:
         return resp
 
     def complete(self, external_auth_id: str, api_user_id: int, email: str) -> str:
+        """Complete a pending AuthKit login as this ApiUser and return the URL to redirect the browser to."""
         resp = self._request("POST", "/authkit/oauth2/complete", json={
             "external_auth_id": external_auth_id,
             "user": {"id": str(api_user_id), "email": email},
@@ -66,6 +67,7 @@ class WorkOSClient:
                 return grants
 
     def list_grants(self, api_user_id: int) -> list[dict]:
+        """Authorized MCP client applications for this ApiUser ([] if WorkOS has no such user)."""
         workos_user_id = self._workos_user_id(api_user_id)
         return [] if workos_user_id is None else self._grants(workos_user_id)
 

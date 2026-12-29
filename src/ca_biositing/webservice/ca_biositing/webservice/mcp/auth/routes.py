@@ -33,6 +33,7 @@ RESTART = "Your sign-in session expired or was started in another browser. Start
 
 
 def require_mcp_login(request: Request) -> None:
+    """404 when MCP is disabled; 421 when the Host header is not an allowed MCP host."""
     if not config.mcp_enabled:
         raise HTTPException(status_code=404, detail="Not Found")
     if not host_allowed(request.headers.get("host"), config.mcp_hosts()):
@@ -48,6 +49,7 @@ def _google(client_id: str, client_secret: str) -> GoogleOidc:
 
 
 def get_google() -> GoogleOidc:
+    """Dependency: the MCP Google OIDC client (cached per client ID and secret)."""
     return _google(config.mcp_google_client_id, config.mcp_google_client_secret)
 
 
@@ -57,6 +59,7 @@ def _workos(api_key: str) -> WorkOSClient:
 
 
 def get_workos() -> WorkOSClient:
+    """Dependency: the WorkOS client (cached per API key)."""
     return _workos(config.workos_api_key)
 
 
@@ -104,6 +107,7 @@ def mcp_login_callback(
     google: GoogleOidc = Depends(get_google),
     workos: WorkOSClient = Depends(get_workos),
 ) -> Response:
+    """Finish Google sign-in, bind the identity to an ApiUser, and hand the login back to AuthKit."""
     claims = login_state.decode_state(config.jwt_secret_key, request.cookies.get(login_state.COOKIE))
     returned_state = request.query_params.get("state", "")
     # Compare bytes: compare_digest raises TypeError on non-ASCII str input.

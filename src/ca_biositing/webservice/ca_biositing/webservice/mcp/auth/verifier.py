@@ -45,6 +45,7 @@ class McpTokenVerifier:
         self._apikey_cache: OrderedDict[str, tuple[float, int]] = OrderedDict()
 
     async def verify_token(self, token: str) -> Optional[McpAccessToken]:
+        """Verify a bearer token off the event loop; None means invalid, McpAuthUnavailable means try later."""
         return await anyio.to_thread.run_sync(self._verify, token)
 
     def _verify(self, token: str) -> Optional[McpAccessToken]:

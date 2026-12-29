@@ -23,10 +23,12 @@ _ro_engine = None
 
 
 def rw_session_factory() -> Session:
+    """Session on the main read-write engine (rate-limit window and verifier lookups)."""
     return Session(get_engine())
 
 
 def ro_session_factory() -> Session:
+    """Session on the read-only biocirv_mcp_ro engine, created on first use from MCP_DB_URL."""
     global _ro_engine
     if _ro_engine is None:
         from ca_biositing.webservice.config import config
@@ -45,6 +47,7 @@ def _on_auth_error(conn, exc) -> JSONResponse:
 
 
 def build_mcp_child(cfg: WebServiceConfig) -> ASGIApp:
+    """Build the SDK's streamable-HTTP app for /mcp, with host/origin checks and the 503 auth-error mapping."""
     from mcp.server.transport_security import TransportSecuritySettings
 
     import ca_biositing.webservice.mcp.app as this
@@ -87,6 +90,7 @@ class McpMount:
 
     @asynccontextmanager
     async def lifespan(self) -> AsyncIterator[None]:
+        """Build and start the MCP child app for the app's lifetime when MCP is enabled; otherwise do nothing."""
         cfg = self._cfg()
         if not cfg.mcp_enabled:
             yield

@@ -24,6 +24,7 @@ CLEANUP_COLUMNS = ("api_user_id", "window_start")
 
 
 def upgrade() -> None:
+    """Create auth.mcp_rate_window; let biocirv_test_cleanup delete rows and read its cleanup columns."""
     op.create_table(
         "mcp_rate_window",
         sa.Column("api_user_id", sa.Integer(), autoincrement=False, nullable=False),
@@ -37,6 +38,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    """Revoke the cleanup role's grants and drop auth.mcp_rate_window."""
     op.execute(f"REVOKE SELECT ({', '.join(CLEANUP_COLUMNS)}) ON {TABLE} FROM {TEST_CLEANUP_ROLE}")
     op.execute(f"REVOKE DELETE ON {TABLE} FROM {TEST_CLEANUP_ROLE}")
     op.drop_table("mcp_rate_window", schema="auth")

@@ -24,6 +24,7 @@ class GoogleUnavailable(Exception):
 
 
 def pkce_challenge(verifier: str) -> str:
+    """S256 PKCE code challenge for a code verifier (RFC 7636)."""
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
@@ -36,6 +37,7 @@ class GoogleOidc:
         self._jwks = jwks_client or jwt.PyJWKClient(JWKS_URL, lifespan=3600, timeout=5)
 
     def authorization_url(self, redirect_uri: str, state: str, nonce: str, code_challenge: str) -> str:
+        """Google authorization URL for the code flow with PKCE, state and nonce."""
         return AUTH_URL + "?" + urlencode({
             "client_id": self.client_id, "redirect_uri": redirect_uri, "response_type": "code",
             "scope": "openid email", "state": state, "nonce": nonce,
@@ -44,6 +46,7 @@ class GoogleOidc:
         })
 
     def exchange(self, code: str, code_verifier: str, redirect_uri: str) -> str:
+        """Exchange an authorization code for an ID token (raises GoogleLoginError or GoogleUnavailable)."""
         try:
             resp = self._http.post(TOKEN_URL, data={
                 "code": code, "client_id": self.client_id, "client_secret": self._secret,
@@ -59,6 +62,7 @@ class GoogleOidc:
         return resp.json()["id_token"]
 
     def verify_id_token(self, id_token: str, nonce: str) -> tuple[str, str]:
+        """Verify a Google ID token and return (sub, normalized email); requires a verified email."""
         try:
             key = self._jwks.get_signing_key_from_jwt(id_token).key
         except jwt.PyJWKClientConnectionError:

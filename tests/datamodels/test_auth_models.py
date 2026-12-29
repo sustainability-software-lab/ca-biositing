@@ -64,7 +64,8 @@ def test_audit_table_lives_in_auth_schema():
     assert ApiUser.__table__.c.google_sub.unique
 
 
-def test_mcp_rate_window_keyed_by_user():
+def test_mcp_rate_window_keyed_by_user() -> None:
+    """McpRateWindow lives in the auth schema with one row per api_user_id."""
     from ca_biositing.datamodels.models import McpRateWindow
 
     assert McpRateWindow.__table__.schema == "auth"
