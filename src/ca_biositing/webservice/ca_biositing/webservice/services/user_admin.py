@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlmodel import Session, select
 
 from ca_biositing.datamodels.models import ApiUser, ApiUserAudit
@@ -65,6 +65,11 @@ def update_user(session: Session, actor: ApiUser, user: ApiUser, changes: dict) 
     if "email" in changes and changes["email"] != user.email:
         new_email: Optional[str] = changes["email"]
         if new_email is not None:
+            # Serialize concurrent claims on the same email until commit; each request
+            # locks only its own row, so without this two could both pass the check.
+            # PR 6's unique index will enforce this in the database.
+            if session.get_bind().dialect.name == "postgresql":
+                session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:email))"), {"email": new_email})
             clash = session.exec(
                 select(ApiUser.id).where(_norm == new_email, ApiUser.id != user.id)
             ).first()

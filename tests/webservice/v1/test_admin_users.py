@@ -147,3 +147,66 @@ def test_update_audits_value_actually_overwritten(auth_engine, admin_user):
         ("original@example.org", "first@example.org"),
         ("first@example.org", "second@example.org"),
     ]
+
+
+def test_concurrent_updates_cannot_share_an_email():
+    """Two admins setting the same email at once: one wins, the other gets a conflict (Postgres only)."""
+    import threading
+
+    import pytest
+    import sqlalchemy as sa
+
+    from ca_biositing.datamodels.config import settings
+    from ca_biositing.webservice.services import user_admin
+
+    engine = sa.create_engine(settings.database_url)
+    try:
+        with Session(engine) as s:
+            users = [ApiUser(username=f"zz_race{i}", hashed_password="x") for i in range(3)]
+            s.add_all(users)
+            s.commit()
+            actor_id, a_id, b_id = (u.id for u in users)
+    except sa.exc.OperationalError:
+        engine.dispose()
+        pytest.skip("local Postgres not available")
+    barrier, results = threading.Barrier(2), {}
+
+    def update(target_id):
+        with Session(engine) as s:
+            real_exec = s.exec
+
+            def exec_then_wait(stmt, *args, **kwargs):
+                out = real_exec(stmt, *args, **kwargs)
+                if "lower(trim(" in str(stmt):
+                    try:
+                        barrier.wait(timeout=2)
+                    except threading.BrokenBarrierError:
+                        pass
+                return out
+
+            s.exec = exec_then_wait
+            try:
+                user_admin.update_user(s, s.get(ApiUser, actor_id), s.get(ApiUser, target_id),
+                                       {"email": "zz-shared@example.org"})
+                results[target_id] = "ok"
+            except user_admin.UserUpdateConflict:
+                results[target_id] = "conflict"
+
+    try:
+        threads = [threading.Thread(target=update, args=(t,)) for t in (a_id, b_id)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(15)
+        assert sorted(results.values()) == ["conflict", "ok"]
+        with Session(engine) as s:
+            assert len(s.exec(select(ApiUser).where(ApiUser.email == "zz-shared@example.org")).all()) == 1
+    finally:
+        with Session(engine) as s:
+            ids = (actor_id, a_id, b_id)
+            for row in s.exec(select(ApiUserAudit).where(ApiUserAudit.target_id.in_(ids))).all():
+                s.delete(row)
+            for row in s.exec(select(ApiUser).where(ApiUser.id.in_(ids))).all():
+                s.delete(row)
+            s.commit()
+        engine.dispose()
