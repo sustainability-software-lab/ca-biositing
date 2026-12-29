@@ -27,10 +27,11 @@ scheme `YYYY.M.D`.
   rejected, so every user has to sign in again once (#603).
 - The webservice refuses to start outside `DEPLOYMENT_ENV=local` when required
   secrets are missing or set to known defaults (#603).
-- 500 responses return an opaque `ref` instead of exception text, and `/health`
-  reports `"database": "unavailable"` without the underlying error (#603).
-- Emails on `auth.api_user` are trimmed, lowercased and unique (migration
-  `0042`) (#603).
+- The global error handlers return an opaque `ref` instead of exception text
+  (except under `/v1/geospatial`, which returns no `ref`), and `/health` reports
+  `"database": "unavailable"` without the underlying error (#603).
+- Emails on `auth.api_user` are trimmed and lowercased (migration `0042`).
+  Uniqueness is not enforced yet (#603).
 
 [Unreleased]:
   https://github.com/sustainability-software-lab/ca-biositing/commits/main

@@ -63,10 +63,12 @@ verifying the token signature.
 - Deploying this change invalidates every token issued before it, so all API and
   portal users have to sign in again once.
 
-Error responses never include exception text. A 500 returns
+The global error handlers no longer include exception text. A 500 returns
 `{"detail": "Internal server error", "ref": "<id>"}`; the `ref` matches the
 server log entry. `/health` reports `"database": "unavailable"` without the
-underlying error.
+underlying error. Two exceptions remain: 500s under `/v1/geospatial` return
+`{"detail": "Internal server error"}` without a `ref`, and the QC review revert
+endpoint still returns the exception message in its 404 `detail`.
 
 ### Admin user management
 
@@ -123,10 +125,19 @@ MCP_DB_URL=postgresql://biocirv_mcp_ro:biocirv_mcp_ro_dev@localhost:5432/biocirv
   pixi run start-webservice
 ```
 
+A fresh database has no users, so create one and get a token (the `create-admin`
+task prompts for the password):
+
+```bash
+pixi run -e webservice create-admin --username admin --email you@example.org
+curl -s -X POST localhost:8000/v1/auth/token \
+  -d username=admin -d 'password=<the password you set>' | jq -r .access_token
+```
+
 Then connect [MCP Inspector](https://github.com/modelcontextprotocol/inspector)
 (`npx @modelcontextprotocol/inspector`) to `http://localhost:8000/mcp` with
 transport "Streamable HTTP" and the header `Authorization: Bearer <token>`,
-using a token from `/v1/auth/token` or an API key.
+using that token or an API key from `POST /v1/auth/api-keys`.
 
 `DEV_MODE=true` serves the tools without authentication. The boot guard allows
 it only with `DEPLOYMENT_ENV=local` and a loopback `SERVER_BIND_HOST`.
