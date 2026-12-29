@@ -22,12 +22,13 @@ class BindRefused(enum.Enum):
 
 
 def _claim(session: Session, user_id: int, email: str, sub: str) -> bool:
-    # Re-check the email too: an admin may have changed it since the match above.
+    # Re-check email and disabled too: an admin may have changed either since the match above.
     result = session.execute(
         update(ApiUser)
         .where(
             ApiUser.id == user_id,
             ApiUser.google_sub.is_(None),
+            ApiUser.disabled.is_(False),
             func.lower(func.trim(ApiUser.email)) == email,
         )
         .values(google_sub=sub)
@@ -59,8 +60,10 @@ def bind_google_identity(session: Session, sub: str, email: str) -> Union[ApiUse
     except IntegrityError:
         session.rollback()
         return BindRefused.ALREADY_LINKED
+    session.refresh(user)
+    if user.disabled:
+        return BindRefused.NO_ACCOUNT
     if not claimed:
         return BindRefused.ALREADY_LINKED
-    session.refresh(user)
     logger.info("mcp login linked Google account to api_user_id=%s", user.id)
     return user

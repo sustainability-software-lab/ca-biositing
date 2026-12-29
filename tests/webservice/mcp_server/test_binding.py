@@ -76,3 +76,22 @@ def test_email_change_between_match_and_claim_refuses_link(rw_engine, make_user,
     assert _bind(rw_engine, "g-1", "a@example.org") == BindRefused.ALREADY_LINKED
     with Session(rw_engine) as s:
         assert s.get(ApiUser, u.id).google_sub is None
+
+
+def test_disable_between_match_and_claim_refuses_link(rw_engine, make_user, monkeypatch):
+    """An admin disabling the account mid-login must stop the link and the handoff."""
+    u = make_user(email="a@example.org")
+    import ca_biositing.webservice.mcp.auth.binding as binding
+
+    real = binding._claim
+
+    def racing(session, user_id, email, sub):
+        with Session(rw_engine) as other:
+            other.get(ApiUser, user_id).disabled = True
+            other.commit()
+        return real(session, user_id, email, sub)
+
+    monkeypatch.setattr(binding, "_claim", racing)
+    assert _bind(rw_engine, "g-1", "a@example.org") == BindRefused.NO_ACCOUNT
+    with Session(rw_engine) as s:
+        assert s.get(ApiUser, u.id).google_sub is None
