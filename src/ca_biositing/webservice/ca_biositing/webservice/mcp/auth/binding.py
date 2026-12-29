@@ -21,9 +21,16 @@ class BindRefused(enum.Enum):
     ALREADY_LINKED = "already_linked"  # the email's account is linked to another Google sub
 
 
-def _claim(session: Session, user_id: int, sub: str) -> bool:
+def _claim(session: Session, user_id: int, email: str, sub: str) -> bool:
+    # Re-check the email too: an admin may have changed it since the match above.
     result = session.execute(
-        update(ApiUser).where(ApiUser.id == user_id, ApiUser.google_sub.is_(None)).values(google_sub=sub)
+        update(ApiUser)
+        .where(
+            ApiUser.id == user_id,
+            ApiUser.google_sub.is_(None),
+            func.lower(func.trim(ApiUser.email)) == email,
+        )
+        .values(google_sub=sub)
     )
     return result.rowcount == 1
 
@@ -43,7 +50,7 @@ def bind_google_identity(session: Session, sub: str, email: str) -> Union[ApiUse
         logger.warning("mcp login refused: api_user_id=%s already linked to another Google account", user.id)
         return BindRefused.ALREADY_LINKED
     try:
-        claimed = _claim(session, user.id, sub)
+        claimed = _claim(session, user.id, email, sub)
         if claimed:
             session.add(ApiUserAudit(actor_id=user.id, target_id=user.id, field="google_sub",
                                      old_value=None, new_value="linked", at=datetime.now(timezone.utc)))

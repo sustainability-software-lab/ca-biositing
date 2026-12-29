@@ -47,13 +47,32 @@ def test_conditional_update_loses_race(rw_engine, make_user, monkeypatch):
 
     real = binding._claim
 
-    def racing(session, user_id, sub):
+    def racing(session, user_id, email, sub):
         with Session(rw_engine) as other:
             other.get(ApiUser, user_id).google_sub = "g-other"
             other.commit()
-        return real(session, user_id, sub)
+        return real(session, user_id, email, sub)
 
     monkeypatch.setattr(binding, "_claim", racing)
     assert _bind(rw_engine, "g-1", "a@example.org") == BindRefused.ALREADY_LINKED
     with Session(rw_engine) as s:
         assert s.get(ApiUser, u.id).google_sub == "g-other"
+
+
+def test_email_change_between_match_and_claim_refuses_link(rw_engine, make_user, monkeypatch):
+    """An admin changing the email mid-login must not let the old email's Google account link."""
+    u = make_user(email="a@example.org")
+    import ca_biositing.webservice.mcp.auth.binding as binding
+
+    real = binding._claim
+
+    def racing(session, user_id, email, sub):
+        with Session(rw_engine) as other:
+            other.get(ApiUser, user_id).email = "moved@example.org"
+            other.commit()
+        return real(session, user_id, email, sub)
+
+    monkeypatch.setattr(binding, "_claim", racing)
+    assert _bind(rw_engine, "g-1", "a@example.org") == BindRefused.ALREADY_LINKED
+    with Session(rw_engine) as s:
+        assert s.get(ApiUser, u.id).google_sub is None
