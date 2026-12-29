@@ -8,6 +8,7 @@ from __future__ import annotations
 import logging
 import re
 import uuid
+from contextlib import asynccontextmanager
 
 from urllib.parse import quote
 
@@ -24,6 +25,8 @@ from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeoutError
 from ca_biositing.datamodels.database import get_engine
 
 from ca_biositing.webservice.config import DEFAULT_JWT_SECRET, check_boot_config, config
+from ca_biositing.webservice.mcp.app import McpDispatcher, McpMount, RedactLoginQuery
+from ca_biositing.webservice.mcp.auth.routes import router as mcp_login_router
 from ca_biositing.webservice.services.dashboard_loader import (
     load_dashboard_asset,
     sanitize_dashboard_subpath,
@@ -42,6 +45,16 @@ if config.jwt_secret_key == DEFAULT_JWT_SECRET:
 
 check_boot_config(config)
 
+mcp_mount = McpMount(lambda: config)
+logging.getLogger("uvicorn.access").addFilter(RedactLoginQuery())
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    async with mcp_mount.lifespan():
+        yield
+
+
 # Create FastAPI application with metadata
 app = FastAPI(
     title=config.api_title,
@@ -50,6 +63,7 @@ app = FastAPI(
     docs_url="/docs",
     redoc_url="/redoc",
     openapi_url="/openapi.json",
+    lifespan=lifespan,
 )
 
 # Configure CORS middleware for frontend integration
@@ -60,6 +74,8 @@ app.add_middleware(
     allow_methods=config.cors_allow_methods,
     allow_headers=config.cors_allow_headers,
 )
+# Added last so it is outermost: exact MCP paths bypass FastAPI's CORS and exception handlers.
+app.add_middleware(McpDispatcher, mount=mcp_mount)
 
 
 # Exception handlers
@@ -198,6 +214,7 @@ def health_check() -> JSONResponse:
 
 # Mount v1 router
 app.include_router(v1_router.router)
+app.include_router(mcp_login_router)
 
 _IMMUTABLE_HASHED_ASSET_RE = re.compile(r"\.[0-9a-f]{8}\.(?:js|css|json)$")
 

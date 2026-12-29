@@ -41,7 +41,8 @@ ROLES = (MCP_RO_ROLE, TEST_CLEANUP_ROLE)
 
 MCP_RO_SETTINGS = ("default_transaction_read_only=on", "statement_timeout=10s")
 # Keep these in sync with alembic/versions/0041_create_mcp_readonly_and_test_cleanup_roles.py
-# and 0042_add_google_sub_and_api_user_audit.py (the script cannot import migrations).
+# 0042_add_google_sub_and_api_user_audit.py, and 0043_add_mcp_rate_window.py
+# (the script cannot import migrations).
 MCP_RO_SCHEMAS = ("data_portal", "biocirv_public")
 MCP_RO_OBJECTS = (
     "public.resource",
@@ -57,6 +58,7 @@ CLEANUP_COLUMNS = {
     "auth.api_user": ("id", "username", "email", "created_at"),
     "auth.api_key": ("id", "api_user_id", "name", "created_at"),
     "auth.api_user_audit": ("id", "actor_id", "target_id", "at"),
+    "auth.mcp_rate_window": ("api_user_id", "window_start"),
 }
 CLEANUP_TABLES = tuple(CLEANUP_COLUMNS)
 ALLOWED_MEMBERSHIPS = ("pg_read_all_settings",)
