@@ -95,7 +95,8 @@ def test_patch_disable_and_clear_google_sub(auth_client, admin_token, auth_engin
 
 def test_patch_noop_writes_no_audit(auth_client, admin_token, auth_engine):
     uid = _add(auth_engine, "same", "s@example.org")
-    auth_client.patch(f"/v1/auth/users/{uid}", json={"email": "s@example.org"}, headers=_h(admin_token))
+    resp = auth_client.patch(f"/v1/auth/users/{uid}", json={"email": "s@example.org"}, headers=_h(admin_token))
+    assert resp.status_code == 200, resp.text
     with Session(auth_engine) as s:
         assert s.exec(select(ApiUserAudit).where(ApiUserAudit.target_id == uid)).all() == []
 
