@@ -676,7 +676,9 @@
             "description": "Successful Response",
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "$ref": "#/components/schemas/McpGrantRevocation"
+                }
               }
             }
           },
@@ -6184,6 +6186,20 @@
           "application_id"
         ],
         "title": "McpGrant"
+      },
+      "McpGrantRevocation": {
+        "properties": {
+          "revoked": {
+            "type": "integer",
+            "title": "Revoked",
+            "description": "Number of authorized MCP client applications revoked"
+          }
+        },
+        "type": "object",
+        "required": [
+          "revoked"
+        ],
+        "title": "McpGrantRevocation"
       },
       "ProximityPairItem": {
         "properties": {

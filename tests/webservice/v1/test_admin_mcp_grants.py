@@ -74,3 +74,12 @@ def test_revocation_failure_is_reported_not_rolled_back(auth_client, admin_token
 def test_other_changes_do_not_revoke(auth_client, admin_token, regular_user, workos):
     r = auth_client.patch(f"/v1/auth/users/{regular_user.id}", json={"full_name": "X"}, headers=_h(admin_token))
     assert r.json()["mcp_grants_revoked"] is None and workos.revoked == []
+
+
+def test_revoke_response_schema_is_documented():
+    from fastapi.openapi.utils import get_openapi
+
+    spec = get_openapi(title="t", version="1", routes=app.routes)
+    content = spec["paths"]["/v1/auth/users/{user_id}/mcp-grants"]["delete"]["responses"]["200"]["content"]
+    ref = content["application/json"]["schema"]["$ref"].rsplit("/", 1)[1]
+    assert spec["components"]["schemas"][ref]["properties"]["revoked"]["type"] == "integer"

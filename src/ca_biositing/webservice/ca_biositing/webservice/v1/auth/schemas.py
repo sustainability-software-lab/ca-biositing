@@ -144,3 +144,7 @@ class McpGrant(BaseModel):
     name: Optional[str] = None
     oauth_resource: Optional[str] = None
     granted_scopes: list[str] = []
+
+
+class McpGrantRevocation(BaseModel):
+    revoked: int = Field(description="Number of authorized MCP client applications revoked")

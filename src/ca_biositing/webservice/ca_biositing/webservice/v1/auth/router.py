@@ -34,6 +34,7 @@ from ca_biositing.webservice.v1.auth.schemas import (
     ApiKeyResponse,
     ApiKeyUpdate,
     McpGrant,
+    McpGrantRevocation,
     Token,
     UserCreate,
     UserResponse,
@@ -392,12 +393,13 @@ def list_mcp_grants(user_id: int, _admin: AdminUserDep,
             for g in grants]
 
 
-@router.delete("/users/{user_id}/mcp-grants", dependencies=[Depends(_require_mcp_enabled)])
+@router.delete("/users/{user_id}/mcp-grants", response_model=McpGrantRevocation,
+               dependencies=[Depends(_require_mcp_enabled)])
 def revoke_mcp_grants(user_id: int, _admin: AdminUserDep,
                       workos: WorkOSClient = Depends(get_workos)):
     """Revoke every MCP authorization. Access tokens already issued stay valid until they
     expire (at most 5 minutes); disabling the user blocks them immediately."""
     try:
-        return {"revoked": workos.revoke_all(user_id)}
+        return McpGrantRevocation(revoked=workos.revoke_all(user_id))
     except WorkOSError:
         return _workos_unavailable()
