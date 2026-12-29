@@ -12,7 +12,6 @@ from starlette.middleware.authentication import AuthenticationMiddleware
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from ca_biositing.datamodels.database import get_engine
 from ca_biositing.webservice.config import WebServiceConfig
 
 logger = logging.getLogger(__name__)
@@ -20,11 +19,18 @@ MCP_PATHS = frozenset({"/mcp", "/.well-known/oauth-protected-resource/mcp"})
 LOGIN_PREFIX = "/mcp/login"
 
 _ro_engine = None
+_rw_engine = None
 
 
 def rw_session_factory() -> Session:
-    """Session on the main read-write engine (rate-limit window and verifier lookups)."""
-    return Session(get_engine())
+    """Session on MCP's read-write engine (rate-limit window and verifier lookups), created on first use."""
+    global _rw_engine
+    if _rw_engine is None:
+        from ca_biositing.datamodels.config import settings
+        from ca_biositing.webservice.mcp.db import make_rw_engine
+
+        _rw_engine = make_rw_engine(settings.database_url)
+    return Session(_rw_engine)
 
 
 def ro_session_factory() -> Session:

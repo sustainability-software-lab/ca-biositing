@@ -47,16 +47,22 @@ def test_stalled_server_connect_fails_fast():
     srv = socket.socket()
     srv.bind(("127.0.0.1", 0))
     srv.listen(5)
-    held = []
+    # Poll with a timeout so the thread exits on `stop`; closing a socket does not
+    # reliably interrupt a blocked accept() on Linux.
+    srv.settimeout(0.1)
+    held, stop = [], threading.Event()
 
     def accept():
-        while True:
+        while not stop.is_set():
             try:
                 held.append(srv.accept()[0])
+            except socket.timeout:
+                continue
             except OSError:
                 return
 
-    threading.Thread(target=accept, daemon=True).start()
+    listener = threading.Thread(target=accept, daemon=True)
+    listener.start()
     eng = make_ro_engine(f"postgresql://u:p@127.0.0.1:{srv.getsockname()[1]}/db")
     started = time.monotonic()
     try:
@@ -66,6 +72,34 @@ def test_stalled_server_connect_fails_fast():
         assert time.monotonic() - started < RO_CONNECT_ARGS["connect_timeout"] + 3
     finally:
         eng.dispose()
+        stop.set()
+        listener.join(timeout=2)
         srv.close()
         for conn in held:
             conn.close()
+        assert not listener.is_alive()
+
+
+def test_mcp_rw_engine_bounds_connection_setup(monkeypatch):
+    """The rate limiter and verifier use their own engine with a connect timeout (#653 review)."""
+    from ca_biositing.datamodels.config import settings
+    from ca_biositing.webservice.mcp import app as mcp_app
+    from ca_biositing.webservice.mcp.db import RW_CONNECT_ARGS
+
+    import psycopg2
+
+    seen = {}
+
+    def fake_connect(*args, **kwargs):
+        seen.update(kwargs)
+        raise psycopg2.OperationalError("stop before connecting")
+
+    monkeypatch.setattr(mcp_app, "_rw_engine", None)
+    monkeypatch.setattr(type(settings), "database_url", property(lambda self: "postgresql://u:p@127.0.0.1:1/db"))
+    monkeypatch.setattr(psycopg2, "connect", fake_connect)
+    assert RW_CONNECT_ARGS["connect_timeout"] == 5
+    with mcp_app.rw_session_factory() as session:
+        with pytest.raises(sa.exc.OperationalError):
+            session.connection()
+        session.get_bind().dispose()
+    assert seen["connect_timeout"] == 5
