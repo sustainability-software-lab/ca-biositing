@@ -62,7 +62,11 @@ is the full worked example. A handler looks like this:
 ```python
 def get_feedstock_availability(session: Session, resource: Resource, geoid: Geoid) -> AvailabilityResponse:
     with _hint_on_not_found("Call list_availability_resources and list_geoids for valid values."):
-        return AvailabilityResponse(**AvailabilityService.get_by_resource(session, resource, geoid))
+        out = AvailabilityService.get_by_resource(session, resource, geoid)
+    # resource_availability months are nullable; say so instead of failing output validation.
+    if out["from_month"] is None or out["to_month"] is None:
+        raise ToolError(f"No seasonal window recorded for {resource} in geoid {geoid}.")
+    return AvailabilityResponse(**out)
 ```
 
 - **`session` comes first.** The runtime opens it on the read-only engine,
@@ -80,6 +84,10 @@ def get_feedstock_availability(session: Session, resource: Resource, geoid: Geoi
   discovery tools. Other 4xx errors pass their `detail` through. Anything else
   becomes `Internal error (ref=<id>)`, with the traceback in the server log
   only.
+- **Check values the output model rejects.** If the service can return values
+  the output model does not allow (for example nullable months), raise a
+  `ToolError` that says what is missing. Otherwise output validation fails and
+  the agent sees only `Internal error`.
 
 Do not write auth, scope checks, rate limiting, or logging in the module. The
 runtime does all of these for every tool.

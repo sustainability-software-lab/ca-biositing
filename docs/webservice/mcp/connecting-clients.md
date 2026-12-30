@@ -155,11 +155,21 @@ MCP_DB_URL=postgresql://biocirv_mcp_ro:biocirv_mcp_ro_dev@localhost:5432/biocirv
   pixi run start-webservice
 ```
 
-Connect to `http://localhost:8000/mcp` with an API key or a token from
-`POST /v1/auth/token`. Google sign-in does not work locally, because it needs a
-WorkOS environment whose login URL points at your server. To skip auth
-completely, also set `DEV_MODE=true` and `DEPLOYMENT_ENV=local`. The server
-refuses to start in dev mode unless it is bound to a loopback address.
+A fresh database has no users. Create an admin and get a token (`create-admin`
+prompts for the password):
+
+```bash
+pixi run -e webservice create-admin --username admin --email you@example.org
+curl -s -X POST localhost:8000/v1/auth/token \
+  --data-urlencode username=admin --data-urlencode 'password=<the password you set>'
+```
+
+Connect to `http://localhost:8000/mcp` with the `access_token` from that
+response, or an API key from `POST /v1/auth/api-keys`. Google sign-in does not
+work locally, because it needs a WorkOS environment whose login URL points at
+your server. To skip auth completely, also set `DEV_MODE=true` and
+`DEPLOYMENT_ENV=local`. The server refuses to start in dev mode unless it is
+bound to a loopback address.
 
 ## Tool output is untrusted data
 
@@ -188,8 +198,12 @@ next.
   `query timed out; narrow the arguments and retry`.
 - List tools return at most `limit` items (default 500, maximum 5000) and set
   `truncated: true` when there are more.
-- An unknown resource, crop, geoid, or parameter fails with a message naming the
-  tool that lists valid values. Call that tool first.
+- An unknown resource, crop, or parameter fails with a message naming the tool
+  that lists valid values. Call that tool first.
+- A geoid with no data does not always fail. With a valid resource or crop, the
+  `list_feedstock_analysis` and `list_usda_*_by_*` tools return an empty `data`
+  list. Call the matching `list_*_geoids` tool to find geoids that have data.
+- Geoid `06000` means statewide California, not a county.
 - `Internal error (ref=<id>)` means a server fault. Report the `ref` value; it
   matches the server log entry.
 

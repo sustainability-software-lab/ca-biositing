@@ -22,6 +22,7 @@ Rules every tool module follows:
 
 from typing import Callable
 
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
@@ -58,7 +59,13 @@ def example_list_resources(session: Session, limit: Limit = 500) -> ValueList:
 # Lookup tool: one service call, with a 404 mapped to an actionable hint.
 def example_get_by_resource(session: Session, resource: Resource, geoid: Geoid) -> ExampleResponse:
     with _hint_on_not_found("Call example_list_resources and list_geoids for valid values."):
-        return ExampleResponse(**ExampleService.get_by_resource(session, resource, geoid))
+        out = ExampleService.get_by_resource(session, resource, geoid)
+    # If the service can return values the output model rejects (here, null
+    # months), raise a ToolError that says so. Otherwise the runtime reports an
+    # opaque "Internal error".
+    if out["from_month"] is None or out["to_month"] is None:
+        raise ToolError(f"No example data recorded for {resource} in geoid {geoid}.")
+    return ExampleResponse(**out)
 
 
 # (handler, output model, description). The tool name is the handler's name,
@@ -70,7 +77,7 @@ _TOOLS: list[tuple[Callable, type[BaseModel], str]] = [
      "TEMPLATE. List resource names that have example data. Call this first to find valid "
      "`resource` values for example_get_by_resource."),
     (example_get_by_resource, ExampleResponse,
-     "TEMPLATE. Get the example record for a resource in one California county. Call "
+     "TEMPLATE. Get the example record for a resource in one California geoid (06000 means statewide). Call "
      "example_list_resources and list_geoids first to find valid `resource` and `geoid` values."),
 ]
 

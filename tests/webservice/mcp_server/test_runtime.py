@@ -220,6 +220,7 @@ def test_every_tool_module_is_registered():
         module = importlib.import_module(f"{tools_pkg.__name__}.{info.name}")
         local = Registry()
         module.register(local)
+        assert local.specs({"public", "authenticated", "kb"}), f"tools/{info.name}.py registers no tools. See {GUIDE}"
         missing = {s.name for s in local.specs({"public", "authenticated", "kb"})} - names
         assert not missing, f"tools/{info.name}.py is not registered in default_registry(). See {GUIDE}"
 
