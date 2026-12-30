@@ -151,11 +151,11 @@ checkout, first create `resources/docker/.env` as described in
 
 ```bash
 cp resources/docker/.env.example resources/docker/.env   # fresh checkout only
-pixi run start-services && pixi run migrate
-pixi run db-mcp-roles-local   # check the server it prints, then type yes
-MCP_ENABLED=true \
-MCP_DB_URL=postgresql://biocirv_mcp_ro:biocirv_mcp_ro_dev@localhost:5432/biocirv_db \
-  pixi run start-webservice
+pixi run start-services && pixi run migrate &&
+  pixi run db-mcp-roles-local &&   # check the server it prints, then type yes
+  MCP_ENABLED=true \
+  MCP_DB_URL=postgresql://biocirv_mcp_ro:biocirv_mcp_ro_dev@localhost:5432/biocirv_db \
+    pixi run start-webservice
 ```
 
 A fresh database has no users. Create an admin and get a token. Both commands
