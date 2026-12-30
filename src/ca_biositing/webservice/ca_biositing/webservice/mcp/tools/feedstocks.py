@@ -26,11 +26,11 @@ from ca_biositing.webservice.v1.feedstocks.schemas import (
 
 Limit = Annotated[int, Field(ge=1, le=5000, description="Maximum items to return")]
 Resource = Annotated[str, Field(min_length=1, description="Resource name, e.g. from a list_*_resources tool")]
-Geoid = Annotated[str, Field(pattern=r"^\d{5}$", description="5-digit California county FIPS code, e.g. 06077")]
+Geoid = Annotated[str, Field(pattern=r"^\d{5}$", description="5-digit California FIPS code: a county such as 06077, or 06000 for statewide")]
 
 
 class GeoidList(BaseModel):
-    geoids: list[str] = Field(description="5-digit county FIPS codes, sorted")
+    geoids: list[str] = Field(description="5-digit California FIPS codes, sorted; 06000 means statewide")
     truncated: bool = Field(description="True when more geoids exist than `limit`")
 
 
@@ -73,7 +73,11 @@ def list_availability_resources(session: Session, limit: Limit = 500) -> ValueLi
 
 def get_feedstock_availability(session: Session, resource: Resource, geoid: Geoid) -> AvailabilityResponse:
     with _hint_on_not_found("Call list_availability_resources and list_geoids for valid values."):
-        return AvailabilityResponse(**AvailabilityService.get_by_resource(session, resource, geoid))
+        out = AvailabilityService.get_by_resource(session, resource, geoid)
+    # resource_availability months are nullable; say so instead of failing output validation.
+    if out["from_month"] is None or out["to_month"] is None:
+        raise ToolError(f"No seasonal window recorded for {resource} in geoid {geoid}.")
+    return AvailabilityResponse(**out)
 
 
 def list_analysis_resources(session: Session, limit: Limit = 500) -> ValueList:
@@ -114,15 +118,17 @@ _ANALYSIS_GEOID_NOTE = (
 
 _TOOLS: list[tuple[Callable, type[BaseModel], str]] = [
     (list_geoids, GeoidList,
-     "List the geoids (5-digit California county FIPS codes, e.g. 06077) that have "
-     "feedstock availability data. Call this first to find valid `geoid` values."),
+     "List the geoids (5-digit California FIPS codes) that have feedstock availability "
+     "data. 06000 means statewide California, not a county. Call this first to find valid "
+     "`geoid` values."),
     (list_availability_resources, ValueList,
      "List resource names that have seasonal availability data. Call this first to find "
      "valid `resource` values for get_feedstock_availability."),
     (get_feedstock_availability, AvailabilityResponse,
      "Get the seasonal availability window (from_month to to_month, 1-12) of a feedstock "
-     "resource in one California county. Call list_availability_resources and list_geoids "
-     "first to find valid `resource` and `geoid` values."),
+     "resource for one California geoid. Report results for geoid 06000 as statewide, not "
+     "county-specific. Call list_availability_resources and list_geoids first to find valid "
+     "`resource` and `geoid` values."),
     (list_analysis_resources, ValueList,
      "List resource names that have laboratory analysis data (proximate, ultimate, "
      "compositional). Call this first to find valid `resource` values for the analysis tools."),

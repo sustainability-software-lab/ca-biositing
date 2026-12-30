@@ -90,6 +90,21 @@ def test_get_feedstock_availability_shape(monkeypatch):
                                 "from_month": 4, "to_month": 9}
 
 
+@pytest.mark.parametrize("from_month,to_month", [(None, 9), (4, None), (None, None)])
+def test_get_feedstock_availability_missing_month_is_an_explicit_error(monkeypatch, from_month, to_month):
+    monkeypatch.setattr(AvailabilityService, "get_by_resource", staticmethod(
+        lambda session, resource, geoid: {"resource": resource, "geoid": geoid,
+                                          "from_month": from_month, "to_month": to_month}))
+    with pytest.raises(ToolError, match="No seasonal window recorded for almond hulls in geoid 06000"):
+        feedstocks.get_feedstock_availability(None, resource="almond hulls", geoid="06000")
+
+
+def test_availability_descriptions_explain_statewide_geoid():
+    specs = {s.name: s for s in default_registry().specs({"authenticated"})}
+    for name in ("list_geoids", "get_feedstock_availability"):
+        assert "06000" in specs[name].description and "statewide" in specs[name].description, name
+
+
 def test_get_feedstock_analysis_shape(monkeypatch):
     monkeypatch.setattr(AnalysisService, "get_by_resource", staticmethod(
         lambda session, resource, geoid, parameter: {"resource": resource, "geoid": geoid,
