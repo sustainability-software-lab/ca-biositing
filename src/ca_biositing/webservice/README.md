@@ -101,15 +101,15 @@ at `/.well-known/oauth-protected-resource/mcp`. With it off, both paths and the
 mirror `/v1/feedstocks/availability`, `/v1/feedstocks/analysis`, and
 `/v1/feedstocks/usda/{census,survey}`:
 
-| Tool                                                                          | Returns                                                        |
-| ----------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `list_geoids`, `list_availability_resources`                                  | Valid `geoid` and `resource` values for availability           |
-| `get_feedstock_availability`                                                  | Seasonal window (`from_month`–`to_month`) for a resource/geoid |
-| `list_analysis_resources`, `list_analysis_geoids`, `list_analysis_parameters` | Valid arguments for the analysis tools                         |
-| `get_feedstock_analysis`, `list_feedstock_analysis`                           | One or all lab analysis values for a resource/geoid            |
-| `list_usda_{census,survey}_{crops,resources,geoids,parameters}`               | Valid arguments for the USDA census and survey tools           |
-| `get_usda_{census,survey}_by_{crop,resource}`                                 | One USDA value for a crop or resource in a geoid               |
-| `list_usda_{census,survey}_by_{crop,resource}`                                | All USDA values for a crop or resource in a geoid              |
+| Tool                                                                          | Returns                                                                 |
+| ----------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `list_geoids`, `list_availability_resources`                                  | Valid `geoid` and `resource` values for availability                    |
+| `get_feedstock_availability`                                                  | Seasonal window (`from_month`–`to_month`) for a resource/geoid          |
+| `list_analysis_resources`, `list_analysis_geoids`, `list_analysis_parameters` | Valid arguments for the analysis tools                                  |
+| `get_feedstock_analysis`, `list_feedstock_analysis`                           | One or all lab analysis values for a resource/geoid                     |
+| `list_usda_{census,survey}_{crops,resources,geoids,parameters}`               | Valid arguments for the USDA census and survey tools                    |
+| `get_usda_{census,survey}_by_{crop,resource}`                                 | One USDA value from the latest record for a crop or resource in a geoid |
+| `list_usda_{census,survey}_by_{crop,resource}`                                | All USDA values in the latest record for a crop or resource in a geoid  |
 
 List tools take a `limit` and return `truncated: true` when more values exist.
 

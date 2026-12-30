@@ -60,6 +60,15 @@ def test_geoid_descriptions_explain_statewide_geoid():
             assert "county FIPS" not in spec.description, spec.name
 
 
+def test_lookup_descriptions_state_latest_record_only():
+    for spec in default_registry().specs({"authenticated"}):
+        if spec.name in USDA_TOOLS and "_by_" in spec.name:
+            assert "most recent record" in spec.description, spec.name
+            assert "List all" not in spec.description, spec.name
+            if spec.name.startswith("list_"):
+                assert "`truncated` applies within that record" in spec.description, spec.name
+
+
 @pytest.mark.parametrize("name,args,message", [
     ("get_usda_census_by_crop", {"usda_crop": "corn", "geoid": "6047", "parameter": "p"},
      "string_pattern_mismatch"),

@@ -136,6 +136,9 @@ def list_usda_survey_by_resource(session: Session, resource: Resource, geoid: Ge
 
 _CENSUS = "USDA Census of Agriculture"
 _SURVEY = "USDA NASS survey"
+_LATEST = (" Returns only the most recent record (by year) for that commodity and geoid; "
+           "older years are not included.")
+_LATEST_LIST = _LATEST[:-1] + ", and `truncated` applies within that record."
 
 _TOOLS: list[tuple[Callable, type[BaseModel], str]] = [
     (list_usda_census_crops, ValueList,
@@ -152,17 +155,17 @@ _TOOLS: list[tuple[Callable, type[BaseModel], str]] = [
      "to find valid `parameter` values for the get_usda_census_* tools."),
     (get_usda_census_by_crop, CensusDataResponse,
      f"Get one {_CENSUS} value (with unit) for a USDA crop in one county, or statewide for geoid 06000. Call "
-     "list_usda_census_crops, list_usda_census_geoids, and list_usda_census_parameters first."),
+     "list_usda_census_crops, list_usda_census_geoids, and list_usda_census_parameters first." + _LATEST),
     (get_usda_census_by_resource, CensusDataResponse,
      f"Get one {_CENSUS} value (with unit) for a feedstock resource, via its mapped USDA "
      "commodity, in one county, or statewide for geoid 06000. Call list_usda_census_resources, list_usda_census_geoids, "
-     "and list_usda_census_parameters first."),
+     "and list_usda_census_parameters first." + _LATEST),
     (list_usda_census_by_crop, CensusList,
-     f"List all {_CENSUS} measurements for a USDA crop in one county, or statewide for geoid 06000. Call "
-     "list_usda_census_crops and list_usda_census_geoids first."),
+     f"List the {_CENSUS} measurements for a USDA crop in one county, or statewide for geoid 06000. Call "
+     "list_usda_census_crops and list_usda_census_geoids first." + _LATEST_LIST),
     (list_usda_census_by_resource, CensusList,
-     f"List all {_CENSUS} measurements for a feedstock resource, via its mapped USDA "
-     "commodity, in one county, or statewide for geoid 06000. Call list_usda_census_resources and list_usda_census_geoids first."),
+     f"List the {_CENSUS} measurements for a feedstock resource, via its mapped USDA "
+     "commodity, in one county, or statewide for geoid 06000. Call list_usda_census_resources and list_usda_census_geoids first." + _LATEST_LIST),
     (list_usda_survey_crops, ValueList,
      f"List USDA crop names that have {_SURVEY} data. Call this first to find valid "
      "`usda_crop` values for get_usda_survey_by_crop and list_usda_survey_by_crop."),
@@ -177,17 +180,17 @@ _TOOLS: list[tuple[Callable, type[BaseModel], str]] = [
      "for the get_usda_survey_* tools."),
     (get_usda_survey_by_crop, SurveyDataResponse,
      f"Get one {_SURVEY} value (with unit and survey metadata) for a USDA crop in one county, or statewide for geoid 06000. "
-     "Call list_usda_survey_crops, list_usda_survey_geoids, and list_usda_survey_parameters first."),
+     "Call list_usda_survey_crops, list_usda_survey_geoids, and list_usda_survey_parameters first." + _LATEST),
     (get_usda_survey_by_resource, SurveyDataResponse,
      f"Get one {_SURVEY} value (with unit and survey metadata) for a feedstock resource, via "
      "its mapped USDA commodity, in one county, or statewide for geoid 06000. Call list_usda_survey_resources, "
-     "list_usda_survey_geoids, and list_usda_survey_parameters first."),
+     "list_usda_survey_geoids, and list_usda_survey_parameters first." + _LATEST),
     (list_usda_survey_by_crop, SurveyList,
-     f"List all {_SURVEY} measurements for a USDA crop in one county, or statewide for geoid 06000. Call "
-     "list_usda_survey_crops and list_usda_survey_geoids first."),
+     f"List the {_SURVEY} measurements for a USDA crop in one county, or statewide for geoid 06000. Call "
+     "list_usda_survey_crops and list_usda_survey_geoids first." + _LATEST_LIST),
     (list_usda_survey_by_resource, SurveyList,
-     f"List all {_SURVEY} measurements for a feedstock resource, via its mapped USDA "
-     "commodity, in one county, or statewide for geoid 06000. Call list_usda_survey_resources and list_usda_survey_geoids first."),
+     f"List the {_SURVEY} measurements for a feedstock resource, via its mapped USDA "
+     "commodity, in one county, or statewide for geoid 06000. Call list_usda_survey_resources and list_usda_survey_geoids first." + _LATEST_LIST),
 ]
 
 
