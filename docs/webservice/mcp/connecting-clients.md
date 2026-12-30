@@ -145,9 +145,12 @@ such as `get_feedstock_availability` with values from it.
 
 ## Local server
 
-Run the webservice with MCP turned on against the Docker database:
+Run the webservice with MCP turned on against the Docker database. On a fresh
+checkout, first create `resources/docker/.env` as described in
+[Local Setup](../../ca_biositing_local_setup.md):
 
 ```bash
+cp resources/docker/.env.example resources/docker/.env   # fresh checkout only
 pixi run start-services && pixi run migrate
 pixi run db-mcp-roles-local --yes
 MCP_ENABLED=true \
@@ -155,13 +158,16 @@ MCP_DB_URL=postgresql://biocirv_mcp_ro:biocirv_mcp_ro_dev@localhost:5432/biocirv
   pixi run start-webservice
 ```
 
-A fresh database has no users. Create an admin and get a token (`create-admin`
-prompts for the password):
+A fresh database has no users. Create an admin and get a token. Both commands
+prompt for the password, so it stays out of your shell history and the process
+list:
 
 ```bash
 pixi run -e webservice create-admin --username admin --email you@example.org
-curl -s -X POST localhost:8000/v1/auth/token \
-  --data-urlencode username=admin --data-urlencode 'password=<the password you set>'
+printf 'Password: '; stty -echo; read -r PW; stty echo; echo
+printf '%s' "$PW" | curl -s -X POST localhost:8000/v1/auth/token \
+  --data-urlencode username=admin --data-urlencode password@-
+unset PW
 ```
 
 Connect to `http://localhost:8000/mcp` with the `access_token` from that
