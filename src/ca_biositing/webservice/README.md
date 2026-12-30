@@ -109,6 +109,12 @@ mirror `/v1/feedstocks/availability` and `/v1/feedstocks/analysis`:
 
 List tools take a `limit` and return `truncated: true` when more values exist.
 
+**Known limitation:** `analysis_data_view.geoid` is currently NULL
+([#660](https://github.com/sustainability-software-lab/ca-biositing/issues/660)),
+so `list_analysis_geoids` returns an empty list and `get_feedstock_analysis` and
+`list_feedstock_analysis` return no data. The REST `/v1/feedstocks/analysis`
+endpoints are affected in the same way.
+
 `/mcp` accepts three kinds of bearer token:
 
 1. **AuthKit access tokens** from MCP clients that sign in through WorkOS
