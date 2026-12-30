@@ -105,6 +105,13 @@ def test_availability_descriptions_explain_statewide_geoid():
         assert "06000" in specs[name].description and "statewide" in specs[name].description, name
 
 
+def test_parameter_examples_use_canonical_view_names():
+    """analysis_data_view renames 'ash' to 'ash solids', and the lookup has no alias."""
+    spec = next(s for s in default_registry().specs({"authenticated"}) if s.name == "list_analysis_parameters")
+    assert "ash solids" in spec.description
+    assert "ash," not in spec.description.replace("ash solids", "")
+
+
 def test_get_feedstock_analysis_shape(monkeypatch):
     monkeypatch.setattr(AnalysisService, "get_by_resource", staticmethod(
         lambda session, resource, geoid, parameter: {"resource": resource, "geoid": geoid,

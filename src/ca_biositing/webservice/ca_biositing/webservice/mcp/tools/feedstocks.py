@@ -136,7 +136,7 @@ _TOOLS: list[tuple[Callable, type[BaseModel], str]] = [
      "List geoids (5-digit county FIPS codes) that have laboratory analysis data. Call this "
      "first to find valid `geoid` values for the analysis tools." + _ANALYSIS_GEOID_NOTE),
     (list_analysis_parameters, ValueList,
-     "List analysis parameter names (e.g. ash, moisture, glucan). Call this first to find "
+     "List analysis parameter names (e.g. ash solids, moisture, glucan). Call this first to find "
      "valid `parameter` values for get_feedstock_analysis."),
     (get_feedstock_analysis, AnalysisDataResponse,
      "Get one laboratory analysis value (with unit) for a feedstock resource in one county. "
