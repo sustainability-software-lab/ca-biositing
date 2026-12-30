@@ -53,6 +53,13 @@ def test_lookup_descriptions_name_a_discovery_tool():
             assert "list_usda_" in spec.description and "_geoids" in spec.description, spec.name
 
 
+def test_geoid_descriptions_explain_statewide_geoid():
+    for spec in default_registry().specs({"authenticated"}):
+        if spec.name in USDA_TOOLS and (spec.name.endswith("_geoids") or "_by_" in spec.name):
+            assert "06000" in spec.description and "statewide" in spec.description, spec.name
+            assert "county FIPS" not in spec.description, spec.name
+
+
 @pytest.mark.parametrize("name,args,message", [
     ("get_usda_census_by_crop", {"usda_crop": "corn", "geoid": "6047", "parameter": "p"},
      "string_pattern_mismatch"),
