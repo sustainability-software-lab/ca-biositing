@@ -152,7 +152,7 @@ checkout, first create `resources/docker/.env` as described in
 ```bash
 cp resources/docker/.env.example resources/docker/.env   # fresh checkout only
 pixi run start-services && pixi run migrate
-pixi run db-mcp-roles-local --yes
+pixi run db-mcp-roles-local   # check the server it prints, then type yes
 MCP_ENABLED=true \
 MCP_DB_URL=postgresql://biocirv_mcp_ro:biocirv_mcp_ro_dev@localhost:5432/biocirv_db \
   pixi run start-webservice
@@ -164,10 +164,9 @@ list:
 
 ```bash
 pixi run -e webservice create-admin --username admin --email you@example.org
-printf 'Password: '; stty -echo; read -r PW; stty echo; echo
-printf '%s' "$PW" | curl -s -X POST localhost:8000/v1/auth/token \
-  --data-urlencode username=admin --data-urlencode password@-
-unset PW
+pixi run -e webservice python -c 'import getpass, sys; sys.stdout.write(getpass.getpass())' |
+  curl -s -X POST localhost:8000/v1/auth/token \
+    --data-urlencode username=admin --data-urlencode password@-
 ```
 
 Connect to `http://localhost:8000/mcp` with the `access_token` from that
