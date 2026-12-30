@@ -20,6 +20,17 @@ selection data and analysis results.
 - **Testing:** Pytest with TestClient
 - **Namespace:** PEP 420 namespace package under `ca_biositing.webservice`
 
+## Adding or changing an API? Also update MCP tools
+
+Every `/v1/feedstocks/*` endpoint has matching MCP tools in
+`ca_biositing/webservice/mcp/tools/`. When you add, rename, or change an
+endpoint or the service method behind it, add or update its tools in the same
+PR. Follow the checklist in
+[docs/webservice/mcp/adding-tools.md](../../../docs/webservice/mcp/adding-tools.md),
+starting from `mcp/tools/_template.py`. The tests in
+`tests/webservice/mcp_server/` fail when a tool is not registered or missing
+from the guide's tool table.
+
 ## Cross-Cutting Documentation
 
 This package follows project-wide patterns documented in:

@@ -162,6 +162,11 @@ using that token or an API key from `POST /v1/auth/api-keys`.
 `DEV_MODE=true` serves the tools without authentication. The boot guard allows
 it only with `DEPLOYMENT_ENV=local` and a loopback `SERVER_BIND_HOST`.
 
+For Claude Code, Claude Desktop, claude.ai, and MCP Inspector setup, see
+[Connecting MCP clients](https://github.com/sustainability-software-lab/ca-biositing/blob/main/docs/webservice/mcp/connecting-clients.md).
+To add tools for a new API, follow
+[Adding MCP tools](https://github.com/sustainability-software-lab/ca-biositing/blob/main/docs/webservice/mcp/adding-tools.md).
+
 ## BioCirV Portal Authentication, Dashboard Serving & Two-Stage QC API
 
 In addition to the public feedstock endpoints, the webservice hosts the internal

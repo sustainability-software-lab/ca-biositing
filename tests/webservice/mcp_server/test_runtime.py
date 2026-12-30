@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import importlib
 import logging
+import pkgutil
+import re
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import anyio
 import pytest
@@ -16,7 +20,8 @@ from pydantic import BaseModel
 
 from ca_biositing.webservice.mcp.principal import McpAccessToken
 from ca_biositing.webservice.mcp.ratelimit import consume
-from ca_biositing.webservice.mcp.registry import Registry, ToolSpec, default_registry
+from ca_biositing.webservice.mcp import tools as tools_pkg
+from ca_biositing.webservice.mcp.registry import GUIDE, Registry, ToolSpec, default_registry
 from ca_biositing.webservice.mcp.runtime import ToolRuntime, make_tool
 
 
@@ -191,9 +196,51 @@ def test_registry_rejects_duplicates_and_filters_tiers():
     assert r.specs({"authenticated"}) == [spec]
 
 
+def test_registry_errors_link_the_guide():
+    with pytest.raises(ValueError, match=re.escape(GUIDE)):
+        Registry().add(_spec(lambda session: Out(value=1), name="Bad-Name"))
+
+
 def test_default_registry_guard():
     """Every registered tool follows the contract (spec §4, §7 guard test)."""
     specs = default_registry().specs({"public", "authenticated", "kb"})
     assert {s.name for s in specs} >= {"list_geoids", "get_feedstock_availability", "get_feedstock_analysis"}
     for s in specs:
-        assert s.tier == "authenticated" and "data:read" in s.scopes
+        assert s.tier == "authenticated" and "data:read" in s.scopes, f"{s.name}: wrong tier or scope. See {GUIDE}"
+        if s.name.startswith("get_"):
+            assert "list_" in s.description, f"{s.name}: description must name a discovery tool. See {GUIDE}"
+
+
+def test_every_tool_module_is_registered():
+    """Checklist step 5: a new tools/<domain>.py must be wired into default_registry()."""
+    names = {s.name for s in default_registry().specs({"public", "authenticated", "kb"})}
+    for info in pkgutil.iter_modules(tools_pkg.__path__):
+        if info.name.startswith("_"):
+            continue
+        module = importlib.import_module(f"{tools_pkg.__name__}.{info.name}")
+        local = Registry()
+        module.register(local)
+        assert local.specs({"public", "authenticated", "kb"}), f"tools/{info.name}.py registers no tools. See {GUIDE}"
+        missing = {s.name for s in local.specs({"public", "authenticated", "kb"})} - names
+        assert not missing, f"tools/{info.name}.py is not registered in default_registry(). See {GUIDE}"
+
+
+def test_every_tool_is_in_the_guide_table():
+    """Checklist step 7: the guide's tool table lists every registered tool."""
+    guide = (Path(__file__).parents[3] / GUIDE).read_text()
+    table = guide.split("\n## Tool table\n", 1)[1].split("\n## ", 1)[0]
+    listed = set(re.findall(r"^\| `([a-z0-9_]+)`", table, flags=re.M))
+    names = {s.name for s in default_registry().specs({"public", "authenticated", "kb"})}
+    assert names - listed == set(), f"add these tools to the tool table in {GUIDE}"
+    assert listed - names == set(), f"remove these tools from the tool table in {GUIDE}"
+
+
+def test_template_satisfies_the_registry():
+    """tools/_template.py is the copy-me module; it must keep passing Registry.add."""
+    from ca_biositing.webservice.mcp.tools import _template
+
+    local = Registry()
+    _template.register(local)
+    assert [s.name for s in local.specs({"authenticated"})] == ["example_list_resources", "example_get_by_resource"]
+    assert not {s.name for s in local.specs({"authenticated"})} & {
+        s.name for s in default_registry().specs({"public", "authenticated", "kb"})}
